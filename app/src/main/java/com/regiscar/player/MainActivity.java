@@ -3,20 +3,17 @@ package com.regiscar.player;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
-import android.media.MediaMetadata;
-import android.media.MediaPlayer;
 import android.media.audiofx.AudioEffect;
-import android.media.session.MediaSession;
-import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -45,7 +42,6 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -61,23 +57,17 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newFixedThreadPool(3);
-    private final Random random = new Random();
 
     private AudioManager audioManager;
     private UpdateManager updateManager;
-    private MediaPlayer mediaPlayer;
-    private MediaSession mediaSession;
 
     private List<MusicScanner.Track> allTracks = new ArrayList<MusicScanner.Track>();
     private List<MusicScanner.FolderGroup> folders = new ArrayList<MusicScanner.FolderGroup>();
-    private List<MusicScanner.Track> currentQueue = new ArrayList<MusicScanner.Track>();
-    private int currentIndex = -1;
-    private String selectedFolderPath = null; // null = All Tracks
+    private String selectedFolderPath = null;
     private boolean showFoldersTab = true;
-    private boolean shuffleMode = false;
-    private boolean repeatOne = false;
     private boolean userSeeking = false;
     private String searchQuery = "";
+    private String activeTrackPath = "";
 
     // UI refs
     private TextView tvCountBadge, tvTrackTitle, tvTrackArtist, tvTrackFolder, tvTimeCur, tvTimeTotal, tvArtPlaceholder;
@@ -86,22 +76,29 @@ public class MainActivity extends Activity {
     private Button btnPlayPause, btnShuffle, btnRepeat, btnTabFolders, btnTabTracks;
     private LinearLayout listContainer;
 
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            if (PlaybackService.ACTION_STATE_CHANGED.equals(intent.getAction())) {
+                syncUiFromService();
+            }
+        }
+    };
+
     private final Runnable progressTicker = new Runnable() {
         @Override
         public void run() {
-            if (mediaPlayer != null && !userSeeking) {
-                try {
-                    if (mediaPlayer.isPlaying()) {
-                        int pos = mediaPlayer.getCurrentPosition();
-                        int dur = mediaPlayer.getDuration();
-                        if (dur > 0) {
-                            seekBar.setMax(dur);
-                            seekBar.setProgress(pos);
-                            tvTimeCur.setText(MusicScanner.formatTime(pos));
-                            tvTimeTotal.setText(MusicScanner.formatTime(dur));
-                        }
-                    }
-                } catch (Exception ignored) {}
+            PlaybackService svc = PlaybackService.getInstance();
+            if (svc != null && !userSeeking) {
+                int pos = svc.getCurrentPosition();
+                int dur = svc.getDuration();
+                if (dur > 0) {
+                    seekBar.setMax(dur);
+                    seekBar.setProgress(pos);
+                    tvTimeCur.setText(MusicScanner.formatTime(pos));
+                    tvTimeTotal.setText(MusicScanner.formatTime(dur));
+                }
             }
             ui.postDelayed(this, 500);
         }
@@ -116,22 +113,42 @@ public class MainActivity extends Activity {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         updateManager = new UpdateManager(this);
 
-        setupMediaSession();
+        ensureServiceStarted(null);
         buildUi();
         requestStoragePermissionIfNeeded();
+        registerReceiver(stateReceiver, new IntentFilter(PlaybackService.ACTION_STATE_CHANGED));
         scanLibraryAsync();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        syncUiFromService();
+        ui.removeCallbacks(progressTicker);
         ui.post(progressTicker);
     }
 
     @Override
-    protected void onDestroy() {
+    protected void onPause() {
+        super.onPause();
         ui.removeCallbacks(progressTicker);
-        releasePlayer();
-        if (mediaSession != null) {
-            try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}
-        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(stateReceiver); } catch (Exception ignored) {}
         bg.shutdownNow();
+        // Do NOT stop PlaybackService here so music continues seamlessly in background on RegisCar Launcher!
         super.onDestroy();
+    }
+
+    private void ensureServiceStarted(String action) {
+        try {
+            Intent i = new Intent(this, PlaybackService.class);
+            if (action != null) i.setAction(action);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
+        } catch (Exception ignored) {}
     }
 
     private void requestStoragePermissionIfNeeded() {
@@ -151,34 +168,42 @@ public class MainActivity extends Activity {
         scanLibraryAsync();
     }
 
-    private void setupMediaSession() {
-        if (Build.VERSION.SDK_INT >= 21) {
-            try {
-                mediaSession = new MediaSession(this, "RegisCarPlayer");
-                mediaSession.setCallback(new MediaSession.Callback() {
-                    @Override public void onPlay() { togglePlayPause(); }
-                    @Override public void onPause() { togglePlayPause(); }
-                    @Override public void onSkipToNext() { playNext(); }
-                    @Override public void onSkipToPrevious() { playPrev(); }
-                });
-                mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
-                mediaSession.setActive(true);
-            } catch (Exception ignored) {}
-        }
-    }
+    private void syncUiFromService() {
+        PlaybackService svc = PlaybackService.getInstance();
+        if (svc == null) return;
 
-    private void switchK4811ToArmAudio() {
-        try {
-            Intent src = new Intent("com.nwd.action.ACTION_REQUEST_CHANGE_SOURCE");
-            src.putExtra("extra_source_id", (byte) 0); // ARM / Android Media
-            sendBroadcast(src);
-            Intent unmute = new Intent("com.nwd.action.ACTION_SET_MUTE");
-            unmute.putExtra("extra_mute", false);
-            sendBroadcast(unmute);
-            if (audioManager != null) {
-                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+        MusicScanner.Track tr = svc.getCurrentTrack();
+        boolean playing = svc.isPlaying();
+        btnPlayPause.setText(playing ? "⏸" : "▶");
+
+        boolean shuffle = svc.isShuffleMode();
+        btnShuffle.setTextColor(shuffle ? BG : TEXT2);
+        btnShuffle.setBackground(makeRounded(shuffle ? ACCENT2 : BTN, STROKE, 12, 1));
+
+        boolean rep = svc.isRepeatOne();
+        btnRepeat.setText(rep ? "Rep. 1" : "Rep.");
+        btnRepeat.setTextColor(rep ? BG : TEXT2);
+        btnRepeat.setBackground(makeRounded(rep ? ACCENT : BTN, STROKE, 12, 1));
+
+        if (tr != null) {
+            tvTrackTitle.setText(tr.title);
+            tvTrackArtist.setText(tr.artist);
+            tvTrackFolder.setText("Pasta: " + tr.folderName);
+            Bitmap art = svc.getCurrentArt();
+            if (art != null) {
+                ivAlbumArt.setImageBitmap(art);
+                ivAlbumArt.setVisibility(View.VISIBLE);
+                tvArtPlaceholder.setVisibility(View.GONE);
+            } else {
+                ivAlbumArt.setImageDrawable(null);
+                ivAlbumArt.setVisibility(View.GONE);
+                tvArtPlaceholder.setVisibility(View.VISIBLE);
             }
-        } catch (Exception ignored) {}
+            if (!tr.path.equals(activeTrackPath)) {
+                activeTrackPath = tr.path;
+                renderBrowserList();
+            }
+        }
     }
 
     private void buildUi() {
@@ -304,7 +329,6 @@ public class MainActivity extends Activity {
         tvTrackFolder.setPadding(0, dp(2), 0, dp(8));
         left.addView(tvTrackFolder);
 
-        // Seekbar + times
         seekBar = new SeekBar(this);
         seekBar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -314,9 +338,8 @@ public class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar sb) { userSeeking = true; }
             @Override public void onStopTrackingTouch(SeekBar sb) {
                 userSeeking = false;
-                if (mediaPlayer != null) {
-                    try { mediaPlayer.seekTo(sb.getProgress()); } catch (Exception ignored) {}
-                }
+                PlaybackService svc = PlaybackService.getInstance();
+                if (svc != null) svc.seekTo(sb.getProgress());
             }
         });
         left.addView(seekBar);
@@ -338,7 +361,7 @@ public class MainActivity extends Activity {
         timeRow.addView(tvTimeTotal);
         left.addView(timeRow);
 
-        // Large Car Transport Controls
+        // Transport Controls
         LinearLayout ctrlRow = new LinearLayout(this);
         ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
         ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -351,10 +374,12 @@ public class MainActivity extends Activity {
         btnShuffle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f));
         btnShuffle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                shuffleMode = !shuffleMode;
-                btnShuffle.setTextColor(shuffleMode ? BG : TEXT2);
-                btnShuffle.setBackground(makeRounded(shuffleMode ? ACCENT2 : BTN, STROKE, 12, 1));
-                Toast.makeText(MainActivity.this, shuffleMode ? "Aleatório: LIGADO" : "Aleatório: DESLIGADO", Toast.LENGTH_SHORT).show();
+                PlaybackService svc = PlaybackService.getInstance();
+                if (svc != null) {
+                    svc.setShuffleMode(!svc.isShuffleMode());
+                    syncUiFromService();
+                    Toast.makeText(MainActivity.this, svc.isShuffleMode() ? "Aleatório: LIGADO" : "Aleatório: DESLIGADO", Toast.LENGTH_SHORT).show();
+                }
             }
         });
         ctrlRow.addView(btnShuffle);
@@ -365,7 +390,7 @@ public class MainActivity extends Activity {
         pLp.leftMargin = dp(6);
         btnPrev.setLayoutParams(pLp);
         btnPrev.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { playPrev(); }
+            @Override public void onClick(View v) { ensureServiceStarted(PlaybackService.ACTION_PREV); }
         });
         ctrlRow.addView(btnPrev);
 
@@ -375,7 +400,7 @@ public class MainActivity extends Activity {
         ppLp.leftMargin = dp(6);
         btnPlayPause.setLayoutParams(ppLp);
         btnPlayPause.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { togglePlayPause(); }
+            @Override public void onClick(View v) { ensureServiceStarted(PlaybackService.ACTION_PLAY_PAUSE); }
         });
         ctrlRow.addView(btnPlayPause);
 
@@ -385,7 +410,7 @@ public class MainActivity extends Activity {
         nLp.leftMargin = dp(6);
         btnNext.setLayoutParams(nLp);
         btnNext.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { playNext(); }
+            @Override public void onClick(View v) { ensureServiceStarted(PlaybackService.ACTION_NEXT); }
         });
         ctrlRow.addView(btnNext);
 
@@ -396,16 +421,17 @@ public class MainActivity extends Activity {
         btnRepeat.setLayoutParams(rLp);
         btnRepeat.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                repeatOne = !repeatOne;
-                btnRepeat.setText(repeatOne ? "Rep. 1" : "Rep.");
-                btnRepeat.setTextColor(repeatOne ? BG : TEXT2);
-                btnRepeat.setBackground(makeRounded(repeatOne ? ACCENT : BTN, STROKE, 12, 1));
+                PlaybackService svc = PlaybackService.getInstance();
+                if (svc != null) {
+                    svc.setRepeatOne(!svc.isRepeatOne());
+                    syncUiFromService();
+                }
             }
         });
         ctrlRow.addView(btnRepeat);
         left.addView(ctrlRow);
 
-        // Quick Volume Row (K4811 hardware + Android Audio)
+        // Quick Volume Row
         LinearLayout volRow = new LinearLayout(this);
         volRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams vrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
@@ -516,22 +542,20 @@ public class MainActivity extends Activity {
     private void scanLibraryAsync() {
         tvCountBadge.setText("Escaneando músicas e USB...");
         bg.execute(new Runnable() {
-            @Override
-            public void run() {
+            @Override public void run() {
                 final List<MusicScanner.Track> scanned = MusicScanner.scanAllTracks(MainActivity.this);
                 final List<MusicScanner.FolderGroup> grouped = MusicScanner.groupByFolder(scanned);
                 ui.post(new Runnable() {
-                    @Override
-                    public void run() {
+                    @Override public void run() {
                         allTracks = scanned;
                         folders = grouped;
-                        if (currentQueue.isEmpty()) currentQueue = new ArrayList<MusicScanner.Track>(allTracks);
                         tvCountBadge.setText(allTracks.size() + " músicas  •  " + folders.size() + " pasta(s)");
                         if (folders.size() <= 1 && !allTracks.isEmpty()) {
                             showFoldersTab = false;
                             updateListTabs();
                         }
                         renderBrowserList();
+                        syncUiFromService();
                     }
                 });
             }
@@ -607,7 +631,6 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Track list (either selected folder or all tracks)
         final List<MusicScanner.Track> source = new ArrayList<MusicScanner.Track>();
         if (selectedFolderPath != null) {
             Button bBack = makeBtn("← Voltar às Pastas", BTN, ACCENT);
@@ -629,7 +652,8 @@ public class MainActivity extends Activity {
             source.addAll(allTracks);
         }
 
-        String curPath = (currentIndex >= 0 && currentIndex < currentQueue.size()) ? currentQueue.get(currentIndex).path : "";
+        PlaybackService svc = PlaybackService.getInstance();
+        String curPath = (svc != null && svc.getCurrentTrack() != null) ? svc.getCurrentTrack().path : "";
         for (int i = 0; i < source.size(); i++) {
             final MusicScanner.Track tr = source.get(i);
             if (!searchQuery.isEmpty()
@@ -678,155 +702,16 @@ public class MainActivity extends Activity {
             final int idxInSource = i;
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    currentQueue = new ArrayList<MusicScanner.Track>(source);
-                    playTrackAt(idxInSource);
+                    ensureServiceStarted(null);
+                    ui.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            PlaybackService s = PlaybackService.getInstance();
+                            if (s != null) s.playQueueAt(source, idxInSource);
+                        }
+                    }, 80);
                 }
             });
             listContainer.addView(row);
-        }
-    }
-
-    private void playTrackAt(int idx) {
-        if (currentQueue.isEmpty()) {
-            Toast.makeText(this, "Nenhuma música disponível para tocar", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (idx < 0) idx = currentQueue.size() - 1;
-        if (idx >= currentQueue.size()) idx = 0;
-        currentIndex = idx;
-        final MusicScanner.Track tr = currentQueue.get(currentIndex);
-
-        switchK4811ToArmAudio();
-        releasePlayer();
-        try {
-            mediaPlayer = new MediaPlayer();
-            mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-            mediaPlayer.setDataSource(tr.path);
-            mediaPlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                @Override public void onCompletion(MediaPlayer mp) {
-                    if (repeatOne) playTrackAt(currentIndex);
-                    else playNext();
-                }
-            });
-            mediaPlayer.prepare();
-            mediaPlayer.start();
-            btnPlayPause.setText("⏸");
-            int dur = mediaPlayer.getDuration();
-            if (dur > 0) {
-                tr.durationMs = dur;
-                seekBar.setMax(dur);
-                tvTimeTotal.setText(MusicScanner.formatTime(dur));
-            }
-            seekBar.setProgress(0);
-            tvTimeCur.setText("0:00");
-        } catch (Exception e) {
-            Toast.makeText(this, "Erro ao tocar faixa: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        tvTrackTitle.setText(tr.title);
-        tvTrackArtist.setText(tr.artist);
-        tvTrackFolder.setText("Pasta: " + tr.folderName);
-        renderBrowserList();
-
-        bg.execute(new Runnable() {
-            @Override public void run() {
-                MusicScanner.enrichMetadata(tr);
-                final Bitmap art = MusicScanner.extractAlbumArt(tr.path, 320);
-                ui.post(new Runnable() {
-                    @Override public void run() {
-                        if (currentIndex >= 0 && currentIndex < currentQueue.size()
-                                && currentQueue.get(currentIndex).path.equals(tr.path)) {
-                            tvTrackTitle.setText(tr.title);
-                            tvTrackArtist.setText(tr.artist);
-                            if (art != null) {
-                                ivAlbumArt.setImageBitmap(art);
-                                ivAlbumArt.setVisibility(View.VISIBLE);
-                                tvArtPlaceholder.setVisibility(View.GONE);
-                            } else {
-                                ivAlbumArt.setImageDrawable(null);
-                                ivAlbumArt.setVisibility(View.GONE);
-                                tvArtPlaceholder.setVisibility(View.VISIBLE);
-                            }
-                            publishSessionMetadata(tr, art, true);
-                        }
-                    }
-                });
-            }
-        });
-    }
-
-    private void publishSessionMetadata(MusicScanner.Track tr, Bitmap art, boolean playing) {
-        if (Build.VERSION.SDK_INT >= 21 && mediaSession != null && tr != null) {
-            try {
-                MediaMetadata.Builder mb = new MediaMetadata.Builder()
-                        .putString(MediaMetadata.METADATA_KEY_TITLE, tr.title)
-                        .putString(MediaMetadata.METADATA_KEY_ARTIST, tr.artist)
-                        .putLong(MediaMetadata.METADATA_KEY_DURATION, tr.durationMs);
-                if (art != null) mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
-                mediaSession.setMetadata(mb.build());
-
-                PlaybackState ps = new PlaybackState.Builder()
-                        .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
-                                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-                        .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-                                mediaPlayer != null ? mediaPlayer.getCurrentPosition() : 0, 1.0f)
-                        .build();
-                mediaSession.setPlaybackState(ps);
-            } catch (Exception ignored) {}
-        }
-    }
-
-    private void togglePlayPause() {
-        if (mediaPlayer == null) {
-            if (!currentQueue.isEmpty()) playTrackAt(Math.max(0, currentIndex));
-            else if (!allTracks.isEmpty()) {
-                currentQueue = new ArrayList<MusicScanner.Track>(allTracks);
-                playTrackAt(0);
-            } else {
-                Toast.makeText(this, "Adicione músicas MP3 em /sdcard/Music ou Pendrive USB", Toast.LENGTH_SHORT).show();
-            }
-            return;
-        }
-        try {
-            if (mediaPlayer.isPlaying()) {
-                mediaPlayer.pause();
-                btnPlayPause.setText("▶");
-                if (currentIndex >= 0 && currentIndex < currentQueue.size()) {
-                    publishSessionMetadata(currentQueue.get(currentIndex), null, false);
-                }
-            } else {
-                switchK4811ToArmAudio();
-                mediaPlayer.start();
-                btnPlayPause.setText("⏸");
-                if (currentIndex >= 0 && currentIndex < currentQueue.size()) {
-                    publishSessionMetadata(currentQueue.get(currentIndex), null, true);
-                }
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void playNext() {
-        if (currentQueue.isEmpty()) return;
-        if (shuffleMode && currentQueue.size() > 1) {
-            int next = random.nextInt(currentQueue.size());
-            if (next == currentIndex) next = (next + 1) % currentQueue.size();
-            playTrackAt(next);
-        } else {
-            playTrackAt(currentIndex + 1);
-        }
-    }
-
-    private void playPrev() {
-        if (currentQueue.isEmpty()) return;
-        playTrackAt(currentIndex - 1);
-    }
-
-    private void releasePlayer() {
-        if (mediaPlayer != null) {
-            try { mediaPlayer.stop(); } catch (Exception ignored) {}
-            try { mediaPlayer.release(); } catch (Exception ignored) {}
-            mediaPlayer = null;
         }
     }
 
@@ -853,7 +738,8 @@ public class MainActivity extends Activity {
         }
         try {
             Intent eq = new Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL);
-            if (mediaPlayer != null) eq.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, mediaPlayer.getAudioSessionId());
+            PlaybackService svc = PlaybackService.getInstance();
+            if (svc != null && svc.getAudioSessionId() != 0) eq.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, svc.getAudioSessionId());
             eq.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, getPackageName());
             eq.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC);
             startActivityForResult(eq, 301);
@@ -957,7 +843,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    // UI Helpers
     private TextView makePill(String txt, int bg, int fg) {
         TextView tv = new TextView(this);
         tv.setText(txt);
