@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
@@ -68,9 +69,10 @@ public class MainActivity extends Activity {
     private boolean userSeeking = false;
     private String searchQuery = "";
     private String activeTrackPath = "";
+    private volatile boolean isBatchFetchingCovers = false;
 
     // UI refs
-    private TextView tvCountBadge, tvTrackTitle, tvTrackArtist, tvTrackFolder, tvTimeCur, tvTimeTotal, tvArtPlaceholder;
+    private TextView tvCountBadge, tvBatchCoversBtn, tvTrackTitle, tvTrackArtist, tvTrackFolder, tvTimeCur, tvTimeTotal, tvArtPlaceholder;
     private ImageView ivAlbumArt;
     private SeekBar seekBar;
     private Button btnPlayPause, btnShuffle, btnRepeat, btnTabFolders, btnTabTracks;
@@ -239,7 +241,14 @@ public class MainActivity extends Activity {
         });
         top.addView(btnRescan);
 
-        TextView btnDsp = makePill("DSP / Equalizador", CARD, ACCENT2);
+        tvBatchCoversBtn = makePill("Baixar Capas", Color.parseColor("#2A1F0E"), ACCENT2);
+        addMarginStart(tvBatchCoversBtn, 8);
+        tvBatchCoversBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleBatchCoverDownload(); }
+        });
+        top.addView(tvBatchCoversBtn);
+
+        TextView btnDsp = makePill("DSP / EQ", CARD, TEXT1);
         addMarginStart(btnDsp, 8);
         btnDsp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openDspOrEqualizer(); }
@@ -285,6 +294,9 @@ public class MainActivity extends Activity {
         artBox.setLayoutParams(new LinearLayout.LayoutParams(dp(206), dp(206)));
         artBox.setBackground(makeRounded(BG, ACCENT, 18, 2));
         artBox.setPadding(dp(4), dp(4), dp(4), dp(4));
+        artBox.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openOnlineCoverPickerForCurrent(); }
+        });
 
         ivAlbumArt = new ImageView(this);
         ivAlbumArt.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -664,11 +676,34 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setPadding(dp(10), dp(8), dp(12), dp(8));
             row.setBackground(makeRounded(BG, isPlayingThis ? ACCENT : STROKE, 10, isPlayingThis ? 2 : 1));
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rlp.bottomMargin = dp(6);
             row.setLayoutParams(rlp);
+
+            // Cached album art thumbnail (if already downloaded/embedded)
+            Bitmap thumb = CoverArtManager.loadCachedCover(tr, 80);
+            if (thumb != null) {
+                ImageView ivT = new ImageView(this);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(40), dp(40));
+                tlp.rightMargin = dp(10);
+                ivT.setLayoutParams(tlp);
+                ivT.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                ivT.setImageBitmap(thumb);
+                row.addView(ivT);
+            } else {
+                TextView ph = new TextView(this);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(40), dp(40));
+                tlp.rightMargin = dp(10);
+                ph.setLayoutParams(tlp);
+                ph.setGravity(Gravity.CENTER);
+                ph.setText("♫");
+                ph.setTextColor(isPlayingThis ? ACCENT : TEXT2);
+                ph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                ph.setBackground(makeRounded(CARD, STROKE, 8, 1));
+                row.addView(ph);
+            }
 
             LinearLayout info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
@@ -713,6 +748,187 @@ public class MainActivity extends Activity {
             });
             listContainer.addView(row);
         }
+    }
+
+    private void toggleBatchCoverDownload() {
+        if (isBatchFetchingCovers) {
+            isBatchFetchingCovers = false;
+            tvBatchCoversBtn.setText("Baixar Capas");
+            Toast.makeText(this, "Busca prévia de capas interrompida.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (allTracks == null || allTracks.isEmpty()) {
+            Toast.makeText(this, "Nenhuma música na lista para buscar capas.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        isBatchFetchingCovers = true;
+        final List<MusicScanner.Track> snapshot = new ArrayList<MusicScanner.Track>(allTracks);
+        final int total = snapshot.size();
+        tvBatchCoversBtn.setText("Capas 0/" + total + "...");
+        Toast.makeText(this, "Buscando capas de " + total + " música(s) na internet...", Toast.LENGTH_SHORT).show();
+
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                int fetched = 0;
+                int skipped = 0;
+                for (int i = 0; i < total && isBatchFetchingCovers; i++) {
+                    final int curIdx = i + 1;
+                    final MusicScanner.Track tr = snapshot.get(i);
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (tvBatchCoversBtn != null) tvBatchCoversBtn.setText("Capas " + curIdx + "/" + total + " (Parar)");
+                        }
+                    });
+                    if (CoverArtManager.hasCachedOrEmbedded(tr)) {
+                        skipped++;
+                        continue;
+                    }
+                    MusicScanner.enrichMetadata(tr);
+                    Bitmap bmp = CoverArtManager.resolveOrFetchCover(tr, true);
+                    if (bmp != null) {
+                        fetched++;
+                        PlaybackService svc = PlaybackService.getInstance();
+                        if (svc != null && svc.getCurrentTrack() != null && svc.getCurrentTrack().path.equals(tr.path)) {
+                            svc.updateCurrentTrackArt(tr, bmp);
+                        }
+                    }
+                }
+                final int fCount = fetched;
+                final int sCount = skipped;
+                isBatchFetchingCovers = false;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (tvBatchCoversBtn != null) tvBatchCoversBtn.setText("Baixar Capas");
+                        renderBrowserList();
+                        syncUiFromService();
+                        Toast.makeText(MainActivity.this,
+                                "Capas concluídas! Baixadas: " + fCount + " • Já existentes: " + sCount,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void openOnlineCoverPickerForCurrent() {
+        PlaybackService svc = PlaybackService.getInstance();
+        final MusicScanner.Track tr = (svc != null) ? svc.getCurrentTrack() : null;
+        if (tr == null) {
+            Toast.makeText(this, "Toque uma música primeiro (ou use 'Baixar Capas' no topo)", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<String> qs = CoverArtManager.buildQueriesForTrack(tr);
+        String defaultQuery = !qs.isEmpty() ? qs.get(0) : tr.title;
+        runOnlineCoverPicker(tr, defaultQuery);
+    }
+
+    private void runOnlineCoverPicker(final MusicScanner.Track tr, final String query) {
+        Toast.makeText(this, "Buscando capas online para \"" + query + "\"...", Toast.LENGTH_SHORT).show();
+        bg.execute(new Runnable() {
+            @Override public void run() {
+                final List<CoverArtManager.CoverCandidate> cands = CoverArtManager.searchOnlineCandidates(query, 6);
+                for (CoverArtManager.CoverCandidate c : cands) {
+                    c.preview = CoverArtManager.downloadBitmap(c.imageUrl, 220);
+                }
+                ui.post(new Runnable() {
+                    @Override public void run() { showCoverCandidatesDialog(tr, query, cands); }
+                });
+            }
+        });
+    }
+
+    private void showCoverCandidatesDialog(final MusicScanner.Track tr, final String query, List<CoverArtManager.CoverCandidate> cands) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(10), dp(14), dp(10));
+        box.setBackgroundColor(BG);
+        sv.addView(box);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        int shown = 0;
+        for (final CoverArtManager.CoverCandidate c : cands) {
+            if (c.preview == null) continue;
+            shown++;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(makeRounded(CARD, STROKE, 10, 1));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            row.setLayoutParams(lp);
+
+            ImageView iv = new ImageView(this);
+            iv.setLayoutParams(new LinearLayout.LayoutParams(dp(72), dp(72)));
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setImageBitmap(c.preview);
+            row.addView(iv);
+
+            TextView tv = new TextView(this);
+            tv.setText(c.label);
+            tv.setTextColor(TEXT1);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tv.setPadding(dp(12), 0, 0, 0);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(tv);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    bg.execute(new Runnable() {
+                        @Override public void run() {
+                            final Bitmap full = CoverArtManager.downloadBitmap(c.imageUrl, 480);
+                            final Bitmap chosen = (full != null) ? full : c.preview;
+                            PlaybackService svc = PlaybackService.getInstance();
+                            if (svc != null) svc.updateCurrentTrackArt(tr, chosen);
+                            else CoverArtManager.saveBitmapToCache(tr, chosen);
+                            ui.post(new Runnable() {
+                                @Override public void run() {
+                                    syncUiFromService();
+                                    renderBrowserList();
+                                    Toast.makeText(MainActivity.this, "Capa aplicada e salva!", Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+            box.addView(row);
+        }
+
+        if (shown == 0) {
+            TextView emp = new TextView(this);
+            emp.setText("Nenhuma capa encontrada para \"" + query + "\". Toque em 'Buscar Outro Nome' abaixo.");
+            emp.setTextColor(TEXT2);
+            emp.setPadding(dp(8), dp(12), dp(8), dp(12));
+            box.addView(emp);
+        }
+
+        dlgRef[0] = new AlertDialog.Builder(this)
+                .setTitle("Escolher Capa: " + tr.title)
+                .setView(sv)
+                .setPositiveButton("Buscar Outro Nome", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        final EditText et = new EditText(MainActivity.this);
+                        et.setHint("Ex: Jorge e Mateus, Queen, Gusttavo Lima...");
+                        et.setText(query);
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("Pesquisar Capa por Artista / Música")
+                                .setView(et)
+                                .setPositiveButton("Buscar", new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d2, int w2) {
+                                        String q = et.getText().toString().trim();
+                                        if (!q.isEmpty()) runOnlineCoverPicker(tr, q);
+                                    }
+                                })
+                                .setNegativeButton("Cancelar", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Fechar", null)
+                .create();
+        dlgRef[0].show();
     }
 
     private void adjustK4811Volume(int dir) {

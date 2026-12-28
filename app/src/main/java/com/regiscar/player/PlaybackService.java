@@ -211,15 +211,15 @@ public class PlaybackService extends Service {
             return;
         }
 
-        currentArt = null;
-        currentHasArt = false;
+        currentArt = CoverArtManager.loadCachedCover(tr, 320);
+        currentHasArt = saveArtToSharedFile(currentArt);
         startForegroundSafe();
         broadcastState();
 
         bg.execute(new Runnable() {
             @Override public void run() {
                 MusicScanner.enrichMetadata(tr);
-                Bitmap art = MusicScanner.extractAlbumArt(tr.path, 320);
+                Bitmap art = CoverArtManager.resolveOrFetchCover(tr, true);
                 MusicScanner.Track cur = getCurrentTrack();
                 if (cur != null && cur.path.equals(tr.path)) {
                     currentArt = art;
@@ -230,6 +230,19 @@ public class PlaybackService extends Service {
                 }
             }
         });
+    }
+
+    public void updateCurrentTrackArt(MusicScanner.Track tr, Bitmap art) {
+        if (tr == null || art == null) return;
+        CoverArtManager.saveBitmapToCache(tr, art);
+        MusicScanner.Track cur = getCurrentTrack();
+        if (cur != null && cur.path.equals(tr.path)) {
+            currentArt = art;
+            currentHasArt = saveArtToSharedFile(art);
+            publishSessionMetadata(cur, art, isPlaying());
+            startForegroundSafe();
+            broadcastState();
+        }
     }
 
     public void togglePlayPause() {
