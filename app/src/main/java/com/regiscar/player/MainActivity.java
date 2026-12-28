@@ -24,6 +24,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -134,6 +135,60 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         ui.removeCallbacks(progressTicker);
+    }
+
+    private boolean isMuted = false;
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_UP
+                || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+            ensureServiceStarted(PlaybackService.ACTION_NEXT);
+            Toast.makeText(this, "Volante: Próxima Faixa ⏭", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN
+                || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            ensureServiceStarted(PlaybackService.ACTION_PREV);
+            Toast.makeText(this, "Volante: Faixa Anterior ⏮", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE
+                || keyCode == KeyEvent.KEYCODE_MEDIA_STOP) {
+            ensureServiceStarted(PlaybackService.ACTION_PLAY_PAUSE);
+            Toast.makeText(this, "Volante: Play / Pause", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || keyCode == KeyEvent.KEYCODE_MUTE) {
+            isMuted = !isMuted;
+            try {
+                Intent m = new Intent("com.nwd.action.ACTION_SET_MUTE");
+                m.putExtra("extra_mute", isMuted);
+                sendBroadcast(m);
+            } catch (Exception ignored) {}
+            if (audioManager != null) {
+                try {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                                isMuted ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
+                    } else {
+                        audioManager.setStreamMute(AudioManager.STREAM_MUSIC, isMuted);
+                    }
+                } catch (Exception ignored) {}
+            }
+            Toast.makeText(this, isMuted ? "Volante: Áudio Silenciado 🔇" : "Volante: Áudio Ativado 🔊", Toast.LENGTH_SHORT).show();
+            return true;
+        } else if (keyCode == KeyEvent.KEYCODE_HEADSETHOOK || keyCode == KeyEvent.KEYCODE_MENU) {
+            // Notify Launcher SWC Mode / return smoothly
+            try {
+                Intent swc = new Intent("com.regiscar.action.SWC_COMMAND");
+                swc.putExtra("cmd", "MODE");
+                sendBroadcast(swc);
+            } catch (Exception ignored) {}
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     @Override

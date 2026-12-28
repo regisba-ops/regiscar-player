@@ -16,6 +16,7 @@ import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Environment;
 import android.os.IBinder;
+import android.view.KeyEvent;
 
 import org.json.JSONObject;
 
@@ -29,6 +30,8 @@ import java.util.concurrent.Executors;
 
 public class PlaybackService extends Service {
     public static final String ACTION_PLAY_PAUSE = "com.regiscar.player.ACTION_PLAY_PAUSE";
+    public static final String ACTION_PLAY = "com.regiscar.player.ACTION_PLAY";
+    public static final String ACTION_PAUSE = "com.regiscar.player.ACTION_PAUSE";
     public static final String ACTION_NEXT = "com.regiscar.player.ACTION_NEXT";
     public static final String ACTION_PREV = "com.regiscar.player.ACTION_PREV";
     public static final String ACTION_REQUEST_STATE = "com.regiscar.player.ACTION_REQUEST_STATE";
@@ -72,6 +75,10 @@ public class PlaybackService extends Service {
         String act = intent != null ? intent.getAction() : null;
         if (ACTION_PLAY_PAUSE.equals(act)) {
             togglePlayPause();
+        } else if (ACTION_PLAY.equals(act)) {
+            if (!isPlaying()) togglePlayPause();
+        } else if (ACTION_PAUSE.equals(act)) {
+            if (isPlaying()) togglePlayPause();
         } else if (ACTION_NEXT.equals(act)) {
             playNext();
         } else if (ACTION_PREV.equals(act)) {
@@ -137,10 +144,32 @@ public class PlaybackService extends Service {
             try {
                 mediaSession = new MediaSession(this, "RegisCarPlayer");
                 mediaSession.setCallback(new MediaSession.Callback() {
-                    @Override public void onPlay() { togglePlayPause(); }
-                    @Override public void onPause() { togglePlayPause(); }
+                    @Override public void onPlay() { if (!isPlaying()) togglePlayPause(); }
+                    @Override public void onPause() { if (isPlaying()) togglePlayPause(); }
+                    @Override public void onStop() { if (isPlaying()) togglePlayPause(); }
                     @Override public void onSkipToNext() { playNext(); }
                     @Override public void onSkipToPrevious() { playPrev(); }
+                    @Override
+                    public boolean onMediaButtonEvent(Intent mediaButtonIntent) {
+                        if (mediaButtonIntent != null) {
+                            KeyEvent ke = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                            if (ke != null && ke.getAction() == KeyEvent.ACTION_DOWN) {
+                                int code = ke.getKeyCode();
+                                if (code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_CHANNEL_UP) {
+                                    playNext(); return true;
+                                } else if (code == KeyEvent.KEYCODE_MEDIA_PREVIOUS || code == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+                                    playPrev(); return true;
+                                } else if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                                    togglePlayPause(); return true;
+                                } else if (code == KeyEvent.KEYCODE_MEDIA_PLAY) {
+                                    if (!isPlaying()) togglePlayPause(); return true;
+                                } else if (code == KeyEvent.KEYCODE_MEDIA_PAUSE || code == KeyEvent.KEYCODE_MEDIA_STOP) {
+                                    if (isPlaying()) togglePlayPause(); return true;
+                                }
+                            }
+                        }
+                        return super.onMediaButtonEvent(mediaButtonIntent);
+                    }
                 });
                 mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
                 mediaSession.setActive(true);
