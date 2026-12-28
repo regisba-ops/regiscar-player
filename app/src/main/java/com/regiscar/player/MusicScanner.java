@@ -123,7 +123,8 @@ public class MusicScanner {
                 String n = k.getName().toLowerCase(Locale.US);
                 if ("emulated".equals(n) || "self".equals(n) || "runtime".equals(n)
                         || "asec".equals(n) || "obb".equals(n) || "secure".equals(n)
-                        || "vendor".equals(n) || "appfuse".equals(n) || "expand".equals(n)) continue;
+                        || "vendor".equals(n) || "appfuse".equals(n) || "expand".equals(n)
+                        || "sdcard".equals(n) || "user".equals(n) || "pass_through".equals(n)) continue;
                 if (k.isDirectory() && k.canRead()) {
                     out.add(k);
                 }
@@ -143,17 +144,19 @@ public class MusicScanner {
                         || "notifications".equals(n) || "ringtones".equals(n)) continue;
                 scanDirRecursive(f, byPath, depth + 1);
             } else if (f.isFile() && f.length() > 16384 && isAudioFile(f.getName())) {
-                String abs = f.getAbsolutePath();
-                if (!byPath.containsKey(abs)) {
+                String canon;
+                try { canon = f.getCanonicalPath(); } catch (Exception e) { canon = f.getAbsolutePath(); }
+                if (!byPath.containsKey(canon)) {
                     Track t = new Track();
-                    t.path = abs;
+                    t.path = canon;
                     t.title = stripExt(f.getName());
                     t.artist = dir.getName();
                     t.album = "";
                     t.durationMs = 0;
-                    t.folderPath = dir.getAbsolutePath();
-                    t.folderName = dir.getName();
-                    byPath.put(abs, t);
+                    File pf = new File(canon).getParentFile();
+                    t.folderPath = pf != null ? pf.getAbsolutePath() : dir.getAbsolutePath();
+                    t.folderName = pf != null ? pf.getName() : dir.getName();
+                    byPath.put(canon, t);
                 }
             }
         }
