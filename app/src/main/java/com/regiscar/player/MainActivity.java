@@ -78,6 +78,8 @@ public class MainActivity extends Activity {
     private SeekBar seekBar;
     private Button btnPlayPause, btnShuffle, btnRepeat, btnTabFolders, btnTabTracks;
     private LinearLayout listContainer;
+    private LedEqualizerView ledEqualizerView;
+    private TextView tvLedEqStatus;
 
     private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
         @Override
@@ -128,6 +130,12 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         syncUiFromService();
+        if (ledEqualizerView != null) {
+            PlaybackService svc = PlaybackService.getInstance();
+            int sid = svc != null ? svc.getAudioSessionId() : 0;
+            ledEqualizerView.start(sid);
+            ledEqualizerView.setPlaybackState(svc != null && svc.isPlaying(), isMuted, sid);
+        }
         ui.removeCallbacks(progressTicker);
         ui.post(progressTicker);
     }
@@ -135,6 +143,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (ledEqualizerView != null) ledEqualizerView.stop();
         ui.removeCallbacks(progressTicker);
     }
 
@@ -163,6 +172,7 @@ public class MainActivity extends Activity {
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_VOLUME_MUTE || keyCode == KeyEvent.KEYCODE_MUTE) {
             isMuted = !isMuted;
+            updateLedEqualizerStatus();
             try {
                 Intent m = new Intent("com.nwd.action.ACTION_SET_MUTE");
                 m.putExtra("extra_mute", isMuted);
@@ -195,13 +205,19 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (ledEqualizerView != null) ledEqualizerView.stop();
         buildUi();
         syncUiFromService();
         renderBrowserList();
+        if (ledEqualizerView != null) {
+            PlaybackService svc = PlaybackService.getInstance();
+            ledEqualizerView.start(svc != null ? svc.getAudioSessionId() : 0);
+        }
     }
 
     @Override
     protected void onDestroy() {
+        if (ledEqualizerView != null) ledEqualizerView.stop();
         try { unregisterReceiver(stateReceiver); } catch (Exception ignored) {}
         bg.shutdownNow();
         // Do NOT stop PlaybackService here so music continues seamlessly in background on RegisCar Launcher!
@@ -219,11 +235,16 @@ public class MainActivity extends Activity {
 
     private void requestStoragePermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= 23) {
+            List<String> perms = new ArrayList<String>();
             if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE
-                }, 201);
+                perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+                perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                perms.add(Manifest.permission.RECORD_AUDIO);
+            }
+            if (!perms.isEmpty()) {
+                requestPermissions(perms.toArray(new String[0]), 201);
             }
         }
     }
@@ -232,6 +253,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         scanLibraryAsync();
+        updateLedEqualizerStatus();
     }
 
     private void syncUiFromService() {
@@ -268,6 +290,29 @@ public class MainActivity extends Activity {
             if (!tr.path.equals(activeTrackPath)) {
                 activeTrackPath = tr.path;
                 renderBrowserList();
+            }
+        }
+        updateLedEqualizerStatus();
+    }
+
+    private void updateLedEqualizerStatus() {
+        PlaybackService svc = PlaybackService.getInstance();
+        boolean playing = svc != null && svc.isPlaying();
+        int sid = svc != null ? svc.getAudioSessionId() : 0;
+        if (ledEqualizerView != null) {
+            ledEqualizerView.setPlaybackState(playing, isMuted, sid);
+        }
+        if (tvLedEqStatus != null) {
+            if (isMuted) {
+                tvLedEqStatus.setText("🔇 SILENCIADO");
+                tvLedEqStatus.setTextColor(ACCENT2);
+            } else if (playing) {
+                boolean realFft = ledEqualizerView != null && ledEqualizerView.isReceivingRealFft();
+                tvLedEqStatus.setText(realFft ? "● FFT REAL" : "● TOCANDO AO VIVO");
+                tvLedEqStatus.setTextColor(Color.parseColor("#2EE59D"));
+            } else {
+                tvLedEqStatus.setText("○ STANDBY LED");
+                tvLedEqStatus.setTextColor(ACCENT);
             }
         }
     }
@@ -565,24 +610,30 @@ public class MainActivity extends Activity {
 
         cols.addView(left);
 
-        // --- RIGHT/BOTTOM PANEL: FOLDERS & TRACKS BROWSER ---
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setPadding(dp(14), dp(12), dp(14), dp(12));
-        right.setBackground(makeRounded(CARD, STROKE, 16, 1));
+        // --- RIGHT/BOTTOM PANEL: SPLIT TOP (FOLDERS/TRACKS) + BOTTOM (RAINBOW LED EQUALIZER) ---
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams rtLp = isPort
                 ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.18f);
         if (isPort) rtLp.topMargin = dp(10);
         else rtLp.leftMargin = dp(12);
-        right.setLayoutParams(rtLp);
+        rightCol.setLayoutParams(rtLp);
+
+        // TOP HALF OF RIGHT PANEL: FOLDERS & TRACKS BROWSER
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(dp(12), dp(10), dp(12), dp(10));
+        right.setBackground(makeRounded(CARD, STROKE, 16, 1));
+        right.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, isPort ? 1.15f : 1.18f));
 
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        tabRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
 
         btnTabFolders = makeBtn("📁 Pastas / USB", ACCENT, BG);
-        btnTabFolders.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        btnTabFolders.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         btnTabFolders.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         btnTabFolders.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showFoldersTab = true; updateListTabs(); renderBrowserList(); }
@@ -590,7 +641,7 @@ public class MainActivity extends Activity {
         tabRow.addView(btnTabFolders);
 
         btnTabTracks = makeBtn("🎵 Músicas", BTN, TEXT1);
-        btnTabTracks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        btnTabTracks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         LinearLayout.LayoutParams ttLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         ttLp.leftMargin = dp(10);
         btnTabTracks.setLayoutParams(ttLp);
@@ -606,11 +657,11 @@ public class MainActivity extends Activity {
         etFilter.setTextColor(TEXT1);
         etFilter.setSingleLine(true);
         etFilter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        etFilter.setPadding(dp(12), dp(6), dp(12), dp(6));
+        etFilter.setPadding(dp(12), dp(4), dp(12), dp(4));
         etFilter.setBackground(makeRounded(BG, STROKE, 10, 1));
-        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
-        fLp.topMargin = dp(8);
-        fLp.bottomMargin = dp(8);
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        fLp.topMargin = dp(6);
+        fLp.bottomMargin = dp(6);
         etFilter.setLayoutParams(fLp);
         etFilter.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -629,35 +680,90 @@ public class MainActivity extends Activity {
         sv.addView(listContainer);
         right.addView(sv);
 
-        // DRIVE-SAFE 2.0: Giant ▲ Subir / ▼ Descer Page Buttons (much safer than tiny drag scrolling in a moving car!)
+        // DRIVE-SAFE 2.0: Giant ▲ Subir / ▼ Descer Page Buttons
         LinearLayout scrollNavRow = new LinearLayout(this);
         scrollNavRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        snLp.topMargin = dp(8);
+        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        snLp.topMargin = dp(6);
         scrollNavRow.setLayoutParams(snLp);
 
-        Button bPageUp = makeBtn("▲ Subir Lista", BTN, TEXT1);
-        bPageUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        Button bPageUp = makeBtn("▲ Subir", BTN, TEXT1);
+        bPageUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         bPageUp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         bPageUp.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { sv.smoothScrollBy(0, -dp(260)); }
+            @Override public void onClick(View v) { sv.smoothScrollBy(0, -dp(220)); }
         });
         scrollNavRow.addView(bPageUp);
 
-        Button bPageDown = makeBtn("▼ Descer Lista", BTN, ACCENT);
-        bPageDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        Button bPageDown = makeBtn("▼ Descer", BTN, ACCENT);
+        bPageDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         pdLp.leftMargin = dp(10);
         bPageDown.setLayoutParams(pdLp);
         bPageDown.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { sv.smoothScrollBy(0, dp(260)); }
+            @Override public void onClick(View v) { sv.smoothScrollBy(0, dp(220)); }
         });
         scrollNavRow.addView(bPageDown);
         right.addView(scrollNavRow);
+        rightCol.addView(right);
 
-        cols.addView(right);
+        // BOTTOM HALF OF RIGHT PANEL: AUTOMOTIVE RAINBOW LED SPECTRUM EQUALIZER
+        LinearLayout ledCard = new LinearLayout(this);
+        ledCard.setOrientation(LinearLayout.VERTICAL);
+        ledCard.setPadding(dp(10), dp(8), dp(10), dp(10));
+        ledCard.setBackground(makeRounded(Color.parseColor("#0B1018"), ACCENT, 16, 1));
+        LinearLayout.LayoutParams lcLp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170))
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.78f);
+        lcLp.topMargin = dp(10);
+        ledCard.setLayoutParams(lcLp);
+
+        LinearLayout ledHeader = new LinearLayout(this);
+        ledHeader.setOrientation(LinearLayout.HORIZONTAL);
+        ledHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lhLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lhLp.bottomMargin = dp(6);
+        ledHeader.setLayoutParams(lhLp);
+
+        TextView tvLedTitle = new TextView(this);
+        tvLedTitle.setText("🌈 EQUALIZADOR LED");
+        tvLedTitle.setTextColor(TEXT1);
+        tvLedTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvLedTitle.setTypeface(null, Typeface.BOLD);
+        ledHeader.addView(tvLedTitle);
+
+        tvLedEqStatus = new TextView(this);
+        tvLedEqStatus.setText("○ STANDBY LED");
+        tvLedEqStatus.setTextColor(ACCENT);
+        tvLedEqStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tvLedEqStatus.setTypeface(null, Typeface.BOLD);
+        tvLedEqStatus.setPadding(dp(10), 0, 0, 0);
+        tvLedEqStatus.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ledHeader.addView(tvLedEqStatus);
+
+        TextView btnOpenEq = makePill("🎛 DSP / EQ", BTN, ACCENT);
+        btnOpenEq.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        btnOpenEq.setPadding(dp(10), dp(3), dp(10), dp(3));
+        btnOpenEq.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDspOrEqualizer(); }
+        });
+        ledHeader.addView(btnOpenEq);
+        ledCard.addView(ledHeader);
+
+        ledEqualizerView = new LedEqualizerView(this);
+        ledEqualizerView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        ledEqualizerView.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDspOrEqualizer(); }
+        });
+        ledCard.addView(ledEqualizerView);
+        rightCol.addView(ledCard);
+
+        cols.addView(rightCol);
         root.addView(cols);
         setContentView(root);
+        updateLedEqualizerStatus();
     }
 
     private void updateListTabs() {
