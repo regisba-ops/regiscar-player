@@ -3,11 +3,13 @@ package com.regiscar.player;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Environment;
+import android.util.LruCache;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -25,6 +27,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class CoverArtManager {
+    private static final LruCache<String, Bitmap> COVER_MEM_CACHE = new LruCache<String, Bitmap>(3 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return value == null ? 0 : value.getByteCount();
+        }
+    };
+
+    public static void clearMemoryCache() {
+        synchronized (COVER_MEM_CACHE) {
+            COVER_MEM_CACHE.evictAll();
+        }
+    }
+
     public static class CoverCandidate {
         public String label;
         public String imageUrl;
@@ -48,7 +63,18 @@ public class CoverArtManager {
     public static Bitmap loadCachedCover(MusicScanner.Track tr, int reqSize) {
         File f = getCacheFileForTrack(tr);
         if (f == null || !f.exists() || f.length() < 512) return null;
-        return decodeFileSampled(f.getAbsolutePath(), reqSize);
+        String cacheKey = f.getName() + "_" + reqSize;
+        synchronized (COVER_MEM_CACHE) {
+            Bitmap mem = COVER_MEM_CACHE.get(cacheKey);
+            if (mem != null && !mem.isRecycled()) return mem;
+        }
+        Bitmap decoded = decodeFileSampled(f.getAbsolutePath(), reqSize);
+        if (decoded != null) {
+            synchronized (COVER_MEM_CACHE) {
+                COVER_MEM_CACHE.put(cacheKey, decoded);
+            }
+        }
+        return decoded;
     }
 
     public static boolean hasCachedOrEmbedded(MusicScanner.Track tr) {
@@ -124,10 +150,14 @@ public class CoverArtManager {
         if (dst == null) return false;
         FileOutputStream fos = null;
         try {
-            Bitmap scaled = scaleDownIfNeeded(bmp, 480);
+            Bitmap scaled = scaleDownIfNeeded(bmp, 480, false);
             fos = new FileOutputStream(dst);
             scaled.compress(Bitmap.CompressFormat.JPEG, 86, fos);
             fos.flush();
+            if (scaled != bmp && !scaled.isRecycled()) scaled.recycle();
+            synchronized (COVER_MEM_CACHE) {
+                COVER_MEM_CACHE.evictAll();
+            }
             return true;
         } catch (Exception e) {
             return false;
@@ -267,9 +297,28 @@ public class CoverArtManager {
             conn.setRequestProperty("User-Agent", "RegisCarPlayer/1.2");
             if (conn.getResponseCode() != 200) return null;
             in = conn.getInputStream();
-            Bitmap bmp = BitmapFactory.decodeStream(in);
-            return bmp != null ? scaleDownIfNeeded(bmp, reqSize) : null;
-        } catch (Exception e) {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0 && total < 1500 * 1024) {
+                baos.write(buf, 0, n);
+                total += n;
+            }
+            byte[] bytes = baos.toByteArray();
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            int target = reqSize > 0 ? reqSize : 480;
+            int sample = 1;
+            while ((opts.outWidth / sample) > target * 2 || (opts.outHeight / sample) > target * 2) {
+                sample *= 2;
+            }
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            return bmp != null ? scaleDownIfNeeded(bmp, target, true) : null;
+        } catch (Throwable e) {
             return null;
         } finally {
             try { if (in != null) in.close(); } catch (Exception ignored) {}
@@ -277,12 +326,14 @@ public class CoverArtManager {
         }
     }
 
-    private static Bitmap scaleDownIfNeeded(Bitmap bmp, int maxDim) {
+    private static Bitmap scaleDownIfNeeded(Bitmap bmp, int maxDim, boolean recycleInput) {
         if (bmp == null || maxDim <= 0) return bmp;
         int w = bmp.getWidth(), h = bmp.getHeight();
         if (w <= maxDim && h <= maxDim) return bmp;
         float ratio = Math.min(maxDim / (float) w, maxDim / (float) h);
-        return Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)), true);
+        Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio)), true);
+        if (recycleInput && scaled != bmp && !bmp.isRecycled()) bmp.recycle();
+        return scaled;
     }
 
     private static Bitmap decodeFileSampled(String path, int reqSize) {
@@ -296,8 +347,9 @@ public class CoverArtManager {
             }
             opts.inJustDecodeBounds = false;
             opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
             return BitmapFactory.decodeFile(path, opts);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         }
     }
