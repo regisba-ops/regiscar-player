@@ -1030,6 +1030,254 @@ public class MainActivity extends Activity {
     }
 
     private void openDspOrEqualizer() {
+        PlaybackService svc = PlaybackService.getInstance();
+        final AudioDspController dsp = (svc != null && svc.getDspController() != null)
+                ? svc.getDspController() : new AudioDspController(this);
+        if (svc != null && svc.getAudioSessionId() > 0) {
+            dsp.attachToSession(svc.getAudioSessionId());
+        }
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(12));
+        root.setBackgroundColor(BG);
+        sv.addView(root);
+
+        // Master header row: Toggle DSP ON/OFF + OEM DSP shortcut
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        final Button bToggle = makeBtn(dsp.isEnabled() ? "● DSP ATIVO" : "○ DSP DESLIGADO",
+                dsp.isEnabled() ? Color.parseColor("#2EE59D") : BTN,
+                dsp.isEnabled() ? BG : TEXT2);
+        bToggle.setLayoutParams(new LinearLayout.LayoutParams(0, dp(42), 1.1f));
+        hdr.addView(bToggle);
+
+        Button bOemDsp = makeBtn("DSP Original Central", CARD, ACCENT);
+        LinearLayout.LayoutParams oemLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        oemLp.leftMargin = dp(8);
+        bOemDsp.setLayoutParams(oemLp);
+        bOemDsp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openExternalSystemDsp(); }
+        });
+        hdr.addView(bOemDsp);
+        root.addView(hdr);
+
+        // Automotive Presets Horizontal Row
+        TextView lblPre = new TextView(this);
+        lblPre.setText("PRESETS AUTOMOTIVOS (1 TOQUE)");
+        lblPre.setTextColor(ACCENT);
+        lblPre.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblPre.setTypeface(null, Typeface.BOLD);
+        lblPre.setPadding(0, dp(12), 0, dp(6));
+        root.addView(lblPre);
+
+        android.widget.HorizontalScrollView preScroll = new android.widget.HorizontalScrollView(this);
+        preScroll.setHorizontalScrollBarEnabled(false);
+        final LinearLayout preRow = new LinearLayout(this);
+        preRow.setOrientation(LinearLayout.HORIZONTAL);
+        preScroll.addView(preRow);
+        root.addView(preScroll);
+
+        // 5-Band Equalizer Sliders Container
+        TextView lblBands = new TextView(this);
+        lblBands.setText("EQUALIZADOR 5 BANDAS (-12 dB a +12 dB)");
+        lblBands.setTextColor(ACCENT);
+        lblBands.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblBands.setTypeface(null, Typeface.BOLD);
+        lblBands.setPadding(0, dp(12), 0, dp(6));
+        root.addView(lblBands);
+
+        final SeekBar[] bandBars = new SeekBar[5];
+        final TextView[] bandVals = new TextView[5];
+        for (int i = 0; i < 5; i++) {
+            final int bIdx = i;
+            LinearLayout bRow = new LinearLayout(this);
+            bRow.setOrientation(LinearLayout.HORIZONTAL);
+            bRow.setGravity(Gravity.CENTER_VERTICAL);
+            bRow.setPadding(dp(8), dp(4), dp(8), dp(4));
+            bRow.setBackground(makeRounded(CARD, STROKE, 10, 1));
+            LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+            brlp.bottomMargin = dp(6);
+            bRow.setLayoutParams(brlp);
+
+            TextView tvFreq = new TextView(this);
+            tvFreq.setText(dsp.getBandFreqLabel(i));
+            tvFreq.setTextColor(TEXT1);
+            tvFreq.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvFreq.setTypeface(null, Typeface.BOLD);
+            tvFreq.setLayoutParams(new LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
+            bRow.addView(tvFreq);
+
+            SeekBar sb = new SeekBar(this);
+            sb.setMax(24); // 0..24 -> -12..+12 dB
+            sb.setProgress(dsp.getBandDb(i) + 12);
+            sb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bRow.addView(sb);
+            bandBars[i] = sb;
+
+            final TextView tvDb = new TextView(this);
+            int curDb = dsp.getBandDb(i);
+            tvDb.setText((curDb > 0 ? "+" : "") + curDb + " dB");
+            tvDb.setTextColor(curDb >= 0 ? ACCENT : ACCENT2);
+            tvDb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            tvDb.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tvDb.setGravity(Gravity.END);
+            tvDb.setLayoutParams(new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
+            bRow.addView(tvDb);
+            bandVals[i] = tvDb;
+
+            sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    int db = progress - 12;
+                    tvDb.setText((db > 0 ? "+" : "") + db + " dB");
+                    tvDb.setTextColor(db >= 0 ? ACCENT : ACCENT2);
+                    if (fromUser) {
+                        dsp.setBandDb(bIdx, db);
+                        bToggle.setText("● DSP ATIVO");
+                        bToggle.setTextColor(BG);
+                        bToggle.setBackground(makeRounded(Color.parseColor("#2EE59D"), STROKE, 12, 1));
+                    }
+                }
+                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+            });
+            root.addView(bRow);
+        }
+
+        // BassBoost + Surround 3D Virtualizer
+        TextView lblFx = new TextView(this);
+        lblFx.setText("REFORÇO DE GRAVES (BASS BOOST) & SURROUND 3D");
+        lblFx.setTextColor(Color.parseColor("#2EE59D"));
+        lblFx.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        lblFx.setTypeface(null, Typeface.BOLD);
+        lblFx.setPadding(0, dp(10), 0, dp(6));
+        root.addView(lblFx);
+
+        final TextView tvBassVal = new TextView(this);
+        final SeekBar sbBass = new SeekBar(this);
+        root.addView(buildEffectSliderRow("Graves+", dsp.getBassPct(), sbBass, tvBassVal, new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                tvBassVal.setText(p + "%");
+                if (fromUser) dsp.setBassPct(p);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        }));
+
+        final TextView tvVirtVal = new TextView(this);
+        final SeekBar sbVirt = new SeekBar(this);
+        root.addView(buildEffectSliderRow("3D Surround", dsp.getVirtualizerPct(), sbVirt, tvVirtVal, new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                tvVirtVal.setText(p + "%");
+                if (fromUser) dsp.setVirtualizerPct(p);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        }));
+
+        final Runnable refreshPresetChips = new Runnable() {
+            @Override public void run() {
+                preRow.removeAllViews();
+                String curId = dsp.getPresetId();
+                for (int i = 0; i < AudioDspController.PRESETS.length; i++) {
+                    final AudioDspController.DspPreset pr = AudioDspController.PRESETS[i];
+                    boolean sel = pr.id.equals(curId);
+                    Button b = makeBtn(pr.label, sel ? ACCENT : CARD, sel ? BG : TEXT1);
+                    b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    b.setPadding(dp(12), dp(4), dp(12), dp(4));
+                    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+                    if (i > 0) plp.leftMargin = dp(6);
+                    b.setLayoutParams(plp);
+                    b.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            dsp.applyPreset(pr);
+                            for (int k = 0; k < 5; k++) {
+                                bandBars[k].setProgress(dsp.getBandDb(k) + 12);
+                            }
+                            sbBass.setProgress(dsp.getBassPct());
+                            sbVirt.setProgress(dsp.getVirtualizerPct());
+                            bToggle.setText("● DSP ATIVO");
+                            bToggle.setTextColor(BG);
+                            bToggle.setBackground(makeRounded(Color.parseColor("#2EE59D"), STROKE, 12, 1));
+                            Toast.makeText(MainActivity.this, "Preset aplicado: " + pr.label, Toast.LENGTH_SHORT).show();
+                            preRow.post(new Runnable() {
+                                @Override public void run() {
+                                    // Re-highlight active preset
+                                    for (int j = 0; j < preRow.getChildCount(); j++) {
+                                        View ch = preRow.getChildAt(j);
+                                        if (ch instanceof Button) {
+                                            boolean isMe = AudioDspController.PRESETS[j].id.equals(dsp.getPresetId());
+                                            ((Button) ch).setTextColor(isMe ? BG : TEXT1);
+                                            ch.setBackground(makeRounded(isMe ? ACCENT : CARD, STROKE, 12, 1));
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    preRow.addView(b);
+                }
+            }
+        };
+        refreshPresetChips.run();
+
+        bToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !dsp.isEnabled();
+                dsp.setEnabled(next);
+                bToggle.setText(next ? "● DSP ATIVO" : "○ DSP DESLIGADO");
+                bToggle.setTextColor(next ? BG : TEXT2);
+                bToggle.setBackground(makeRounded(next ? Color.parseColor("#2EE59D") : BTN, STROKE, 12, 1));
+            }
+        });
+
+        new AlertDialog.Builder(this)
+                .setTitle("🎛 Equalizador DSP Automotivo — RegisCar Player")
+                .setView(sv)
+                .setPositiveButton("Concluir", null)
+                .show();
+    }
+
+    private LinearLayout buildEffectSliderRow(String label, int initPct, SeekBar sb, TextView tvVal, SeekBar.OnSeekBarChangeListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(4), dp(8), dp(4));
+        row.setBackground(makeRounded(CARD, STROKE, 10, 1));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+        rlp.bottomMargin = dp(6);
+        row.setLayoutParams(rlp);
+
+        TextView tvL = new TextView(this);
+        tvL.setText(label);
+        tvL.setTextColor(TEXT1);
+        tvL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvL.setTypeface(null, Typeface.BOLD);
+        tvL.setLayoutParams(new LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(tvL);
+
+        sb.setMax(100);
+        sb.setProgress(initPct);
+        sb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        sb.setOnSeekBarChangeListener(l);
+        row.addView(sb);
+
+        tvVal.setText(initPct + "%");
+        tvVal.setTextColor(Color.parseColor("#2EE59D"));
+        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tvVal.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvVal.setGravity(Gravity.END);
+        tvVal.setLayoutParams(new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(tvVal);
+        return row;
+    }
+
+    private void openExternalSystemDsp() {
         String[] dspPkgs = new String[]{"com.nwd.android.dsp", "com.nwd.dsp", "com.nwd.eq"};
         for (String pkg : dspPkgs) {
             try {
@@ -1045,7 +1293,7 @@ public class MainActivity extends Activity {
             eq.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC);
             startActivityForResult(eq, 301);
         } catch (Exception e) {
-            Toast.makeText(this, "Equalizador DSP não encontrado neste dispositivo", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "DSP nativo externo não instalado — use o Equalizador integrado acima!", Toast.LENGTH_LONG).show();
         }
     }
 

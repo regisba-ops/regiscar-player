@@ -48,6 +48,7 @@ public class PlaybackService extends Service {
     private AudioManager audioManager;
     private MediaPlayer mediaPlayer;
     private MediaSession mediaSession;
+    private AudioDspController dspController;
 
     private List<MusicScanner.Track> queue = new ArrayList<MusicScanner.Track>();
     private int currentIndex = -1;
@@ -65,6 +66,7 @@ public class PlaybackService extends Service {
         super.onCreate();
         instance = this;
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        dspController = new AudioDspController(this);
         createNotificationChannel();
         setupMediaSession();
     }
@@ -91,6 +93,7 @@ public class PlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        if (dspController != null) dspController.release();
         releasePlayer();
         if (mediaSession != null) {
             try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}
@@ -232,6 +235,7 @@ public class PlaybackService extends Service {
             });
             mediaPlayer.prepare();
             mediaPlayer.start();
+            if (dspController != null) dspController.attachToSession(mediaPlayer.getAudioSessionId());
             int dur = mediaPlayer.getDuration();
             if (dur > 0) tr.durationMs = dur;
         } catch (Exception e) {
@@ -334,6 +338,10 @@ public class PlaybackService extends Service {
 
     public int getAudioSessionId() {
         try { return mediaPlayer != null ? mediaPlayer.getAudioSessionId() : 0; } catch (Exception e) { return 0; }
+    }
+
+    public AudioDspController getDspController() {
+        return dspController;
     }
 
     public MusicScanner.Track getCurrentTrack() {
