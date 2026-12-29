@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ScreenOrientationHelper.applyToActivity(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -192,6 +193,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        buildUi();
+        syncUiFromService();
+        renderBrowserList();
+    }
+
+    @Override
     protected void onDestroy() {
         try { unregisterReceiver(stateReceiver); } catch (Exception ignored) {}
         bg.shutdownNow();
@@ -269,11 +278,14 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         root.setPadding(dp(16), dp(10), dp(16), dp(12));
 
-        // 1. TOP BAR
+        // 1. TOP BAR (HorizontalScrollView in Vertical Tesla so zero buttons clip!)
+        boolean isPortTop = ScreenOrientationHelper.isPortrait(this);
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        top.setLayoutParams(new LinearLayout.LayoutParams(
+                isPortTop ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView brand = new TextView(this);
         brand.setText("REGISCAR PLAYER");
@@ -286,11 +298,14 @@ public class MainActivity extends Activity {
         addMarginStart(tvCountBadge, 10);
         top.addView(tvCountBadge);
 
-        View sp = new View(this);
-        sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-        top.addView(sp);
+        if (!isPortTop) {
+            View sp = new View(this);
+            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+            top.addView(sp);
+        }
 
         TextView btnRescan = makePill("Atualizar Pastas/USB", CARD, ACCENT);
+        if (isPortTop) addMarginStart(btnRescan, 8);
         btnRescan.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { scanLibraryAsync(); }
         });
@@ -328,25 +343,37 @@ public class MainActivity extends Activity {
             }
         });
         top.addView(btnHome);
-        root.addView(top);
+        if (isPortTop) {
+            android.widget.HorizontalScrollView topScroll = new android.widget.HorizontalScrollView(this);
+            topScroll.setHorizontalScrollBarEnabled(false);
+            topScroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            topScroll.addView(top);
+            root.addView(topScroll);
+        } else {
+            root.addView(top);
+        }
 
-        // 2. MAIN 2-COLUMN CONTENT
+        // 2. MAIN CONTENT (2 Columns in Landscape; Stacked Now Playing + Browser in Vertical Tesla!)
+        boolean isPort = ScreenOrientationHelper.isPortrait(this);
         LinearLayout cols = new LinearLayout(this);
-        cols.setOrientation(LinearLayout.HORIZONTAL);
+        cols.setOrientation(isPort ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         cLp.topMargin = dp(10);
         cols.setLayoutParams(cLp);
 
-        // --- LEFT COLUMN: NOW PLAYING ---
+        // --- LEFT/TOP PANEL: NOW PLAYING ---
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.setGravity(Gravity.CENTER_HORIZONTAL);
-        left.setPadding(dp(16), dp(14), dp(16), dp(14));
+        left.setPadding(dp(16), dp(isPort ? 10 : 14), dp(16), dp(isPort ? 10 : 14));
         left.setBackground(makeRounded(CARD, STROKE, 16, 1));
-        left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.92f));
+        left.setLayoutParams(isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.92f));
 
         FrameLayout artBox = new FrameLayout(this);
-        artBox.setLayoutParams(new LinearLayout.LayoutParams(dp(206), dp(206)));
+        int artSz = dp(isPort ? 160 : 206);
+        artBox.setLayoutParams(new LinearLayout.LayoutParams(artSz, artSz));
         artBox.setBackground(makeRounded(BG, ACCENT, 18, 2));
         artBox.setPadding(dp(4), dp(4), dp(4), dp(4));
         artBox.setOnClickListener(new View.OnClickListener() {
@@ -535,13 +562,16 @@ public class MainActivity extends Activity {
 
         cols.addView(left);
 
-        // --- RIGHT COLUMN: FOLDERS & TRACKS BROWSER ---
+        // --- RIGHT/BOTTOM PANEL: FOLDERS & TRACKS BROWSER ---
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setPadding(dp(14), dp(12), dp(14), dp(12));
         right.setBackground(makeRounded(CARD, STROKE, 16, 1));
-        LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.18f);
-        rtLp.leftMargin = dp(12);
+        LinearLayout.LayoutParams rtLp = isPort
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.18f);
+        if (isPort) rtLp.topMargin = dp(10);
+        else rtLp.leftMargin = dp(12);
         right.setLayoutParams(rtLp);
 
         LinearLayout tabRow = new LinearLayout(this);

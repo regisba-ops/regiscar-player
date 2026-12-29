@@ -41,6 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw "jar failed" }
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
 Write-Host "=== 5. Pack classes.dex into APK ==="
+Start-Sleep -Milliseconds 500
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::Open("$build\unsigned.apk", [System.IO.Compression.ZipArchiveMode]::Update)
@@ -58,7 +59,7 @@ if (!(Test-Path $ks)) {
     & "$jdk\bin\keytool.exe" -genkeypair -keystore "$ks" -storepass regiscar2026 -keypass regiscar2026 -alias regiscarplayer -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RegisCar Player, O=RegisCar, C=BR" 2>&1 | Out-Null
     $ErrorActionPreference = "Stop"
 }
-$outApk = "$proj\RegisCar-Player-v1.3.0.apk"
+$outApk = "$proj\RegisCar-Player-v1.4.0.apk"
 & "$bt\apksigner.bat" sign --ks "$ks" --ks-pass pass:regiscar2026 --key-pass pass:regiscar2026 --ks-key-alias regiscarplayer --out "$outApk" "$build\aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign failed" }
 
