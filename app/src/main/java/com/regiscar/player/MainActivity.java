@@ -455,17 +455,17 @@ public class MainActivity extends Activity {
         timeRow.addView(tvTimeTotal);
         left.addView(timeRow);
 
-        // Transport Controls
+        // DRIVE-SAFE 2.0 Transport Controls (72dp tall, 10dp dead-zone gaps, bold XL icons!)
         LinearLayout ctrlRow = new LinearLayout(this);
         ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
         ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
-        crLp.topMargin = dp(10);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
+        crLp.topMargin = dp(12);
         ctrlRow.setLayoutParams(crLp);
 
         btnShuffle = makeBtn("Aleat.", BTN, TEXT2);
-        btnShuffle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        btnShuffle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f));
+        btnShuffle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btnShuffle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f));
         btnShuffle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 PlaybackService svc = PlaybackService.getInstance();
@@ -478,10 +478,10 @@ public class MainActivity extends Activity {
         });
         ctrlRow.addView(btnShuffle);
 
-        Button btnPrev = makeBtn("<<", BTN, TEXT1);
-        btnPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        pLp.leftMargin = dp(6);
+        Button btnPrev = makeBtn("⏮", BTN, TEXT1);
+        btnPrev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f);
+        pLp.leftMargin = dp(10);
         btnPrev.setLayoutParams(pLp);
         btnPrev.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { ensureServiceStarted(PlaybackService.ACTION_PREV); }
@@ -489,19 +489,19 @@ public class MainActivity extends Activity {
         ctrlRow.addView(btnPrev);
 
         btnPlayPause = makeBtn("▶", ACCENT, BG);
-        btnPlayPause.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f);
-        ppLp.leftMargin = dp(6);
+        btnPlayPause.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f);
+        ppLp.leftMargin = dp(10);
         btnPlayPause.setLayoutParams(ppLp);
         btnPlayPause.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { ensureServiceStarted(PlaybackService.ACTION_PLAY_PAUSE); }
         });
         ctrlRow.addView(btnPlayPause);
 
-        Button btnNext = makeBtn(">>", BTN, TEXT1);
-        btnNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        nLp.leftMargin = dp(6);
+        Button btnNext = makeBtn("⏭", BTN, TEXT1);
+        btnNext.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f);
+        nLp.leftMargin = dp(10);
         btnNext.setLayoutParams(nLp);
         btnNext.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { ensureServiceStarted(PlaybackService.ACTION_NEXT); }
@@ -509,9 +509,9 @@ public class MainActivity extends Activity {
         ctrlRow.addView(btnNext);
 
         btnRepeat = makeBtn("Rep.", BTN, TEXT2);
-        btnRepeat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.8f);
-        rLp.leftMargin = dp(6);
+        btnRepeat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f);
+        rLp.leftMargin = dp(10);
         btnRepeat.setLayoutParams(rLp);
         btnRepeat.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -525,23 +525,25 @@ public class MainActivity extends Activity {
         ctrlRow.addView(btnRepeat);
         left.addView(ctrlRow);
 
-        // Quick Volume Row
+        // DRIVE-SAFE 2.0 Quick Volume Row (58dp tall, 10dp dead-zone gaps!)
         LinearLayout volRow = new LinearLayout(this);
         volRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams vrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
-        vrLp.topMargin = dp(10);
+        LinearLayout.LayoutParams vrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58));
+        vrLp.topMargin = dp(12);
         volRow.setLayoutParams(vrLp);
 
-        Button bVolDown = makeBtn("Vol -", BTN, TEXT1);
+        Button bVolDown = makeBtn("VOL −", BTN, TEXT1);
+        bVolDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         bVolDown.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         bVolDown.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { adjustK4811Volume(-1); }
         });
         volRow.addView(bVolDown);
 
-        Button bMute = makeBtn("Mudo", BTN, ACCENT2);
+        Button bMute = makeBtn("MUDO", BTN, ACCENT2);
+        bMute.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        mLp.leftMargin = dp(8);
+        mLp.leftMargin = dp(10);
         bMute.setLayoutParams(mLp);
         bMute.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -550,9 +552,10 @@ public class MainActivity extends Activity {
         });
         volRow.addView(bMute);
 
-        Button bVolUp = makeBtn("Vol +", BTN, ACCENT);
+        Button bVolUp = makeBtn("VOL +", BTN, ACCENT);
+        bVolUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         LinearLayout.LayoutParams vuLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        vuLp.leftMargin = dp(8);
+        vuLp.leftMargin = dp(10);
         bVolUp.setLayoutParams(vuLp);
         bVolUp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { adjustK4811Volume(1); }
@@ -576,18 +579,20 @@ public class MainActivity extends Activity {
 
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
+        tabRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
-        btnTabFolders = makeBtn("Pastas (Pendrive / Memória)", ACCENT, BG);
+        btnTabFolders = makeBtn("📁 Pastas / USB", ACCENT, BG);
+        btnTabFolders.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         btnTabFolders.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         btnTabFolders.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showFoldersTab = true; updateListTabs(); renderBrowserList(); }
         });
         tabRow.addView(btnTabFolders);
 
-        btnTabTracks = makeBtn("Todas as Músicas", BTN, TEXT1);
+        btnTabTracks = makeBtn("🎵 Músicas", BTN, TEXT1);
+        btnTabTracks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         LinearLayout.LayoutParams ttLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        ttLp.leftMargin = dp(8);
+        ttLp.leftMargin = dp(10);
         btnTabTracks.setLayoutParams(ttLp);
         btnTabTracks.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showFoldersTab = false; selectedFolderPath = null; updateListTabs(); renderBrowserList(); }
@@ -617,12 +622,38 @@ public class MainActivity extends Activity {
         });
         right.addView(etFilter);
 
-        ScrollView sv = new ScrollView(this);
+        final ScrollView sv = new ScrollView(this);
         sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         listContainer = new LinearLayout(this);
         listContainer.setOrientation(LinearLayout.VERTICAL);
         sv.addView(listContainer);
         right.addView(sv);
+
+        // DRIVE-SAFE 2.0: Giant ▲ Subir / ▼ Descer Page Buttons (much safer than tiny drag scrolling in a moving car!)
+        LinearLayout scrollNavRow = new LinearLayout(this);
+        scrollNavRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        snLp.topMargin = dp(8);
+        scrollNavRow.setLayoutParams(snLp);
+
+        Button bPageUp = makeBtn("▲ Subir Lista", BTN, TEXT1);
+        bPageUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        bPageUp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        bPageUp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sv.smoothScrollBy(0, -dp(260)); }
+        });
+        scrollNavRow.addView(bPageUp);
+
+        Button bPageDown = makeBtn("▼ Descer Lista", BTN, ACCENT);
+        bPageDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        pdLp.leftMargin = dp(10);
+        bPageDown.setLayoutParams(pdLp);
+        bPageDown.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sv.smoothScrollBy(0, dp(260)); }
+        });
+        scrollNavRow.addView(bPageDown);
+        right.addView(scrollNavRow);
 
         cols.addView(right);
         root.addView(cols);
@@ -680,10 +711,10 @@ public class MainActivity extends Activity {
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12), dp(12), dp(12), dp(12));
-                row.setBackground(makeRounded(BG, STROKE, 12, 1));
+                row.setPadding(dp(14), dp(16), dp(14), dp(16));
+                row.setBackground(makeRounded(BG, STROKE, 14, 1));
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.bottomMargin = dp(8);
+                rlp.bottomMargin = dp(10);
                 row.setLayoutParams(rlp);
 
                 TextView ic = new TextView(this);
