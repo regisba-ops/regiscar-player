@@ -369,9 +369,8 @@ public class MainActivity extends Activity {
         });
         top.addView(btnMore);
 
-        Button btnHome = makeBtn("← Launcher", BTN, TEXT1);
-        btnHome.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        btnHome.setPadding(dp(14), 0, dp(14), 0);
+        Button btnHome = makeBtn("Home", BTN, TEXT1);
+        HomeButtonHelper.styleHomeButton(this, btnHome, "Home");
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46));
         hl.leftMargin = dp(10);
         btnHome.setLayoutParams(hl);
