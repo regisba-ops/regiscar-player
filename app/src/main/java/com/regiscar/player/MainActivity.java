@@ -323,62 +323,58 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         root.setPadding(dp(16), dp(10), dp(16), dp(12));
 
-        // 1. TOP BAR (HorizontalScrollView in Vertical Tesla so zero buttons clip!)
+        // 1. TOP BAR — DRIVE-SAFE 3.0 (3 GIANT 48dp buttons + Grouped "☰ Mais" 2x2 Modal!)
         boolean isPortTop = ScreenOrientationHelper.isPortrait(this);
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setLayoutParams(new LinearLayout.LayoutParams(
-                isPortTop ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
 
         TextView brand = new TextView(this);
         brand.setText("REGISCAR PLAYER");
         brand.setTextColor(ACCENT);
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, isPortTop ? 16 : 19);
         brand.setTypeface(null, Typeface.BOLD);
         top.addView(brand);
 
-        tvCountBadge = makePill("Escaneando músicas...", CARD, TEXT2);
+        tvCountBadge = makePill("Escaneando...", CARD, TEXT2);
         addMarginStart(tvCountBadge, 10);
+        if (isPortTop) tvCountBadge.setVisibility(View.GONE);
         top.addView(tvCountBadge);
 
-        if (!isPortTop) {
-            View sp = new View(this);
-            sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
-            top.addView(sp);
-        }
+        View sp = new View(this);
+        sp.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        top.addView(sp);
 
-        TextView btnRescan = makePill("Atualizar Pastas/USB", CARD, ACCENT);
-        if (isPortTop) addMarginStart(btnRescan, 8);
-        btnRescan.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { scanLibraryAsync(); }
-        });
-        top.addView(btnRescan);
+        tvBatchCoversBtn = null;
 
-        tvBatchCoversBtn = makePill("Baixar Capas", Color.parseColor("#2A1F0E"), ACCENT2);
-        addMarginStart(tvBatchCoversBtn, 8);
-        tvBatchCoversBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleBatchCoverDownload(); }
-        });
-        top.addView(tvBatchCoversBtn);
-
-        TextView btnDsp = makePill("DSP / EQ", CARD, TEXT1);
-        addMarginStart(btnDsp, 8);
+        Button btnDsp = makeBtn("🎛 DSP / EQ", CARD, ACCENT);
+        btnDsp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btnDsp.setPadding(dp(14), 0, dp(14), 0);
+        btnDsp.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
         btnDsp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openDspOrEqualizer(); }
         });
         top.addView(btnDsp);
 
-        TextView btnOta = makePill("Atualizações", Color.parseColor("#162436"), ACCENT);
-        addMarginStart(btnOta, 8);
-        btnOta.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openUpdatesDialog(); }
+        Button btnMore = makeBtn("☰ Mais", Color.parseColor("#162436"), ACCENT2);
+        btnMore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btnMore.setPadding(dp(16), 0, dp(16), 0);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46));
+        ml.leftMargin = dp(10);
+        btnMore.setLayoutParams(ml);
+        btnMore.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openPlayerMoreToolsModal(); }
         });
-        top.addView(btnOta);
+        top.addView(btnMore);
 
-        TextView btnHome = makePill("← Launcher", BTN, TEXT1);
-        addMarginStart(btnHome, 8);
+        Button btnHome = makeBtn("← Launcher", BTN, TEXT1);
+        btnHome.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btnHome.setPadding(dp(14), 0, dp(14), 0);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46));
+        hl.leftMargin = dp(10);
+        btnHome.setLayoutParams(hl);
         btnHome.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Intent h = new Intent(Intent.ACTION_MAIN);
@@ -388,15 +384,7 @@ public class MainActivity extends Activity {
             }
         });
         top.addView(btnHome);
-        if (isPortTop) {
-            android.widget.HorizontalScrollView topScroll = new android.widget.HorizontalScrollView(this);
-            topScroll.setHorizontalScrollBarEnabled(false);
-            topScroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            topScroll.addView(top);
-            root.addView(topScroll);
-        } else {
-            root.addView(top);
-        }
+        root.addView(top);
 
         // 2. MAIN CONTENT (2 Columns in Landscape; Stacked Now Playing + Browser in Vertical Tesla!)
         boolean isPort = ScreenOrientationHelper.isPortrait(this);
@@ -630,10 +618,10 @@ public class MainActivity extends Activity {
 
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        tabRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
         btnTabFolders = makeBtn("📁 Pastas / USB", ACCENT, BG);
-        btnTabFolders.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btnTabFolders.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         btnTabFolders.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         btnTabFolders.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showFoldersTab = true; updateListTabs(); renderBrowserList(); }
@@ -641,7 +629,7 @@ public class MainActivity extends Activity {
         tabRow.addView(btnTabFolders);
 
         btnTabTracks = makeBtn("🎵 Músicas", BTN, TEXT1);
-        btnTabTracks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btnTabTracks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         LinearLayout.LayoutParams ttLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         ttLp.leftMargin = dp(10);
         btnTabTracks.setLayoutParams(ttLp);
@@ -656,11 +644,11 @@ public class MainActivity extends Activity {
         etFilter.setHintTextColor(TEXT2);
         etFilter.setTextColor(TEXT1);
         etFilter.setSingleLine(true);
-        etFilter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        etFilter.setPadding(dp(12), dp(4), dp(12), dp(4));
+        etFilter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        etFilter.setPadding(dp(14), dp(6), dp(14), dp(6));
         etFilter.setBackground(makeRounded(BG, STROKE, 10, 1));
-        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-        fLp.topMargin = dp(6);
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        fLp.topMargin = dp(8);
         fLp.bottomMargin = dp(6);
         etFilter.setLayoutParams(fLp);
         etFilter.addTextChangedListener(new TextWatcher() {
@@ -680,28 +668,28 @@ public class MainActivity extends Activity {
         sv.addView(listContainer);
         right.addView(sv);
 
-        // DRIVE-SAFE 2.0: Giant ▲ Subir / ▼ Descer Page Buttons
+        // DRIVE-SAFE 3.0: Giant ▲ Subir / ▼ Descer Page Buttons (52dp!)
         LinearLayout scrollNavRow = new LinearLayout(this);
         scrollNavRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
-        snLp.topMargin = dp(6);
+        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        snLp.topMargin = dp(8);
         scrollNavRow.setLayoutParams(snLp);
 
         Button bPageUp = makeBtn("▲ Subir", BTN, TEXT1);
-        bPageUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bPageUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         bPageUp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         bPageUp.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { sv.smoothScrollBy(0, -dp(220)); }
+            @Override public void onClick(View v) { sv.smoothScrollBy(0, -dp(240)); }
         });
         scrollNavRow.addView(bPageUp);
 
         Button bPageDown = makeBtn("▼ Descer", BTN, ACCENT);
-        bPageDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bPageDown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         pdLp.leftMargin = dp(10);
         bPageDown.setLayoutParams(pdLp);
         bPageDown.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { sv.smoothScrollBy(0, dp(220)); }
+            @Override public void onClick(View v) { sv.smoothScrollBy(0, dp(240)); }
         });
         scrollNavRow.addView(bPageDown);
         right.addView(scrollNavRow);
@@ -972,10 +960,65 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void openPlayerMoreToolsModal() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(BG);
+        box.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        TextView ttl = new TextView(this);
+        ttl.setText("☰ MAIS FUNÇÕES — REGISCAR PLAYER");
+        ttl.setTextColor(ACCENT);
+        ttl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        ttl.setTypeface(null, Typeface.BOLD);
+        ttl.setPadding(0, 0, 0, dp(12));
+        box.addView(ttl);
+
+        final AlertDialog[] dlgRef = new AlertDialog[1];
+        final Object[][] actions = new Object[][]{
+                {"🔄 Atualizar Pastas / USB", ACCENT, new Runnable() { @Override public void run() { scanLibraryAsync(); } }},
+                {isBatchFetchingCovers ? "⏹ Parar Busca de Capas" : "🖼 Baixar Capas Online", ACCENT2, new Runnable() { @Override public void run() { toggleBatchCoverDownload(); } }},
+                {"🎨 Trocar Capa da Música Atual", Color.parseColor("#2EE59D"), new Runnable() { @Override public void run() { openOnlineCoverPickerForCurrent(); } }},
+                {"⬆ Atualizações (GitHub)", TEXT1, new Runnable() { @Override public void run() { openUpdatesDialog(); } }}
+        };
+
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(74));
+            if (r > 0) rlp.topMargin = dp(10);
+            row.setLayoutParams(rlp);
+            for (int c = 0; c < 2; c++) {
+                int idx = r * 2 + c;
+                final String lbl = (String) actions[idx][0];
+                final int fg = (Integer) actions[idx][1];
+                final Runnable act = (Runnable) actions[idx][2];
+                Button b = makeBtn(lbl, CARD, fg);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (c > 0) blp.leftMargin = dp(10);
+                b.setLayoutParams(blp);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (dlgRef[0] != null) dlgRef[0].dismiss();
+                        act.run();
+                    }
+                });
+                row.addView(b);
+            }
+            box.addView(row);
+        }
+
+        dlgRef[0] = new AlertDialog.Builder(this)
+                .setView(box)
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
     private void toggleBatchCoverDownload() {
         if (isBatchFetchingCovers) {
             isBatchFetchingCovers = false;
-            tvBatchCoversBtn.setText("Baixar Capas");
+            if (tvBatchCoversBtn != null) tvBatchCoversBtn.setText("Baixar Capas");
             Toast.makeText(this, "Busca prévia de capas interrompida.", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -986,7 +1029,7 @@ public class MainActivity extends Activity {
         isBatchFetchingCovers = true;
         final List<MusicScanner.Track> snapshot = new ArrayList<MusicScanner.Track>(allTracks);
         final int total = snapshot.size();
-        tvBatchCoversBtn.setText("Capas 0/" + total + "...");
+        if (tvBatchCoversBtn != null) tvBatchCoversBtn.setText("Capas 0/" + total + "...");
         Toast.makeText(this, "Buscando capas de " + total + " música(s) na internet...", Toast.LENGTH_SHORT).show();
 
         bg.execute(new Runnable() {
