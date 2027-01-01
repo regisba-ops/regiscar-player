@@ -17,6 +17,7 @@ import android.media.AudioManager;
 import android.media.audiofx.AudioEffect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
@@ -48,14 +49,33 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final int BG = Color.parseColor("#0A0E14");
-    private static final int CARD = Color.parseColor("#131A24");
-    private static final int STROKE = Color.parseColor("#223044");
-    private static final int BTN = Color.parseColor("#1B2433");
-    private static final int ACCENT = Color.parseColor("#00D4FF");
-    private static final int ACCENT2 = Color.parseColor("#FF9500");
-    private static final int TEXT1 = Color.WHITE;
-    private static final int TEXT2 = Color.parseColor("#8B9BB4");
+    private int BG = Color.parseColor("#0A0E14");
+    private int CARD = Color.parseColor("#131A24");
+    private int STROKE = Color.parseColor("#223044");
+    private int BTN = Color.parseColor("#1B2433");
+    private int ACCENT = Color.parseColor("#00D4FF");
+    private int ACCENT2 = Color.parseColor("#FF9500");
+    private final int TEXT1 = Color.WHITE;
+    private final int TEXT2 = Color.parseColor("#8B9BB4");
+
+    private void loadEcosystemSkinColors() {
+        try {
+            File f = new File(Environment.getExternalStorageDirectory(), "RegisCar/ecosystem_skin.json");
+            if (!f.exists()) return;
+            java.io.FileInputStream fis = new java.io.FileInputStream(f);
+            byte[] b = new byte[(int) f.length()];
+            int r = fis.read(b);
+            fis.close();
+            if (r <= 0) return;
+            org.json.JSONObject o = new org.json.JSONObject(new String(b, 0, r, "UTF-8"));
+            if (o.has("bgHex")) BG = Color.parseColor(o.getString("bgHex"));
+            if (o.has("cardHex")) CARD = Color.parseColor(o.getString("cardHex"));
+            if (o.has("accentHex")) ACCENT = Color.parseColor(o.getString("accentHex"));
+            if (o.has("secondaryHex")) ACCENT2 = Color.parseColor(o.getString("secondaryHex"));
+            STROKE = Color.argb(120, Color.red(ACCENT), Color.green(ACCENT), Color.blue(ACCENT));
+            BTN = Color.argb(220, Math.min(255, Color.red(CARD) + 12), Math.min(255, Color.green(CARD) + 16), Math.min(255, Color.blue(CARD) + 22));
+        } catch (Throwable ignored) {}
+    }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newFixedThreadPool(3);
@@ -63,9 +83,18 @@ public class MainActivity extends Activity {
     private AudioManager audioManager;
     private UpdateManager updateManager;
 
+    private static class VideoItem {
+        String name;
+        String folder;
+        String path;
+        long sizeBytes;
+    }
+
     private List<MusicScanner.Track> allTracks = new ArrayList<MusicScanner.Track>();
     private List<MusicScanner.FolderGroup> folders = new ArrayList<MusicScanner.FolderGroup>();
+    private List<VideoItem> allVideos = new ArrayList<VideoItem>();
     private String selectedFolderPath = null;
+    private int activeBrowserTab = 0; // 0 = Pastas/USB, 1 = Músicas, 2 = Vídeos USB
     private boolean showFoldersTab = true;
     private boolean userSeeking = false;
     private String searchQuery = "";
@@ -76,7 +105,7 @@ public class MainActivity extends Activity {
     private TextView tvCountBadge, tvBatchCoversBtn, tvTrackTitle, tvTrackArtist, tvTrackFolder, tvTimeCur, tvTimeTotal, tvArtPlaceholder;
     private ImageView ivAlbumArt;
     private SeekBar seekBar;
-    private Button btnPlayPause, btnShuffle, btnRepeat, btnTabFolders, btnTabTracks;
+    private Button btnPlayPause, btnShuffle, btnRepeat, btnTabFolders, btnTabTracks, btnTabVideos;
     private LinearLayout listContainer;
     private LedEqualizerView ledEqualizerView;
     private TextView tvLedEqStatus;
@@ -318,6 +347,7 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
+        loadEcosystemSkinColors();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
@@ -619,23 +649,33 @@ public class MainActivity extends Activity {
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
 
-        btnTabFolders = makeBtn("📁 Pastas / USB", ACCENT, BG);
-        btnTabFolders.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        btnTabFolders = makeBtn("📁 Pastas", ACCENT, BG);
+        btnTabFolders.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         btnTabFolders.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         btnTabFolders.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showFoldersTab = true; updateListTabs(); renderBrowserList(); }
+            @Override public void onClick(View v) { activeBrowserTab = 0; showFoldersTab = true; updateListTabs(); renderBrowserList(); }
         });
         tabRow.addView(btnTabFolders);
 
         btnTabTracks = makeBtn("🎵 Músicas", BTN, TEXT1);
-        btnTabTracks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        btnTabTracks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         LinearLayout.LayoutParams ttLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        ttLp.leftMargin = dp(10);
+        ttLp.leftMargin = dp(8);
         btnTabTracks.setLayoutParams(ttLp);
         btnTabTracks.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showFoldersTab = false; selectedFolderPath = null; updateListTabs(); renderBrowserList(); }
+            @Override public void onClick(View v) { activeBrowserTab = 1; showFoldersTab = false; selectedFolderPath = null; updateListTabs(); renderBrowserList(); }
         });
         tabRow.addView(btnTabTracks);
+
+        btnTabVideos = makeBtn("🎬 Vídeos", BTN, TEXT1);
+        btnTabVideos.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        tvLp.leftMargin = dp(8);
+        btnTabVideos.setLayoutParams(tvLp);
+        btnTabVideos.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { activeBrowserTab = 2; showFoldersTab = false; updateListTabs(); renderBrowserList(); }
+        });
+        tabRow.addView(btnTabVideos);
         right.addView(tabRow);
 
         EditText etFilter = new EditText(this);
@@ -754,24 +794,187 @@ public class MainActivity extends Activity {
     }
 
     private void updateListTabs() {
-        btnTabFolders.setBackground(makeRounded(showFoldersTab ? ACCENT : BTN, STROKE, 10, 1));
-        btnTabFolders.setTextColor(showFoldersTab ? BG : TEXT1);
-        btnTabTracks.setBackground(makeRounded(!showFoldersTab ? ACCENT : BTN, STROKE, 10, 1));
-        btnTabTracks.setTextColor(!showFoldersTab ? BG : TEXT1);
+        btnTabFolders.setBackground(makeRounded(activeBrowserTab == 0 ? ACCENT : BTN, STROKE, 10, 1));
+        btnTabFolders.setTextColor(activeBrowserTab == 0 ? BG : TEXT1);
+        btnTabTracks.setBackground(makeRounded(activeBrowserTab == 1 ? ACCENT : BTN, STROKE, 10, 1));
+        btnTabTracks.setTextColor(activeBrowserTab == 1 ? BG : TEXT1);
+        if (btnTabVideos != null) {
+            btnTabVideos.setBackground(makeRounded(activeBrowserTab == 2 ? ACCENT2 : BTN, STROKE, 10, 1));
+            btnTabVideos.setTextColor(activeBrowserTab == 2 ? BG : TEXT1);
+        }
+    }
+
+    private List<VideoItem> scanAllVideosSync() {
+        List<VideoItem> out = new ArrayList<VideoItem>();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        java.util.ArrayDeque<File> q = new java.util.ArrayDeque<File>();
+        String[] roots = new String[]{
+                "/mnt/media_rw", "/storage", "/mnt/usb_storage",
+                Environment.getExternalStorageDirectory().getAbsolutePath() + "/Movies",
+                Environment.getExternalStorageDirectory().getAbsolutePath() + "/Download",
+                Environment.getExternalStorageDirectory().getAbsolutePath() + "/DCIM",
+                Environment.getExternalStorageDirectory().getAbsolutePath() + "/RegisCar"
+        };
+        for (String r : roots) {
+            File f = new File(r);
+            if (f.exists() && f.isDirectory()) q.add(f);
+        }
+        int visitedDirs = 0;
+        while (!q.isEmpty() && visitedDirs < 600 && out.size() < 400) {
+            File dir = q.poll();
+            if (dir == null) continue;
+            visitedDirs++;
+            String dn = dir.getName();
+            if (dn.startsWith(".") || "Android".equals(dn) || "emulated".equals(dn) || "self".equals(dn)) {
+                if (!"/storage".equals(dir.getAbsolutePath())) continue;
+            }
+            File[] files = dir.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                if (f.isDirectory()) {
+                    if (!f.getName().startsWith(".") && !"Android".equals(f.getName())) q.add(f);
+                } else if (f.isFile() && f.length() > 50_000L) {
+                    String low = f.getName().toLowerCase(Locale.US);
+                    if (low.endsWith(".mp4") || low.endsWith(".mkv") || low.endsWith(".avi")
+                            || low.endsWith(".mov") || low.endsWith(".webm") || low.endsWith(".3gp")) {
+                        String p = f.getAbsolutePath();
+                        if (seen.add(p)) {
+                            VideoItem vi = new VideoItem();
+                            vi.name = f.getName();
+                            vi.folder = dir.getName();
+                            vi.path = p;
+                            vi.sizeBytes = f.length();
+                            out.add(vi);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private void openFullscreenVideoPlayer(final List<VideoItem> list, final int startIdx) {
+        if (list == null || list.isEmpty()) return;
+        // Pause MP3 playback while watching video
+        try {
+            PlaybackService svc = PlaybackService.getInstance();
+            if (svc != null && svc.isPlaying()) svc.togglePlayPause();
+        } catch (Throwable ignored) {}
+
+        final int[] idxRef = new int[]{Math.max(0, Math.min(startIdx, list.size() - 1))};
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            dlg.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        final android.widget.VideoView vv = new android.widget.VideoView(this);
+        vv.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        root.addView(vv);
+
+        final LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setPadding(dp(16), dp(10), dp(16), dp(12));
+        bar.setBackground(makeRounded(Color.parseColor("#CC081222"), ACCENT, 16, 1));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        blp.setMargins(dp(16), 0, dp(16), dp(14));
+        bar.setLayoutParams(blp);
+
+        final TextView tvTitle = new TextView(this);
+        tvTitle.setTextColor(Color.WHITE);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvTitle.setTypeface(null, Typeface.BOLD);
+        tvTitle.setSingleLine(true);
+        bar.addView(tvTitle);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams btlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        btlp.topMargin = dp(8);
+        btns.setLayoutParams(btlp);
+
+        final Button bPrev = makeBtn("⏮ Anterior", BTN, TEXT1);
+        final Button bPlay = makeBtn("⏸ Pausar", ACCENT, BG);
+        final Button bNext = makeBtn("⏭ Próximo", BTN, TEXT1);
+        final Button bClose = makeBtn("✕ Fechar", Color.parseColor("#991B1B"), Color.WHITE);
+        Button[] allB = new Button[]{bPrev, bPlay, bNext, bClose};
+        for (int i = 0; i < allB.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            allB[i].setLayoutParams(lp);
+            btns.addView(allB[i]);
+        }
+        bar.addView(btns);
+        root.addView(bar);
+
+        final Runnable loadCurrent = new Runnable() {
+            @Override public void run() {
+                VideoItem vi = list.get(idxRef[0]);
+                tvTitle.setText("🎬 " + vi.name + "  (" + (idxRef[0] + 1) + "/" + list.size() + ")");
+                vv.setVideoURI(android.net.Uri.fromFile(new File(vi.path)));
+                vv.start();
+                bPlay.setText("⏸ Pausar");
+            }
+        };
+        bPrev.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                idxRef[0] = (idxRef[0] - 1 + list.size()) % list.size();
+                loadCurrent.run();
+            }
+        });
+        bNext.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                idxRef[0] = (idxRef[0] + 1) % list.size();
+                loadCurrent.run();
+            }
+        });
+        bPlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (vv.isPlaying()) { vv.pause(); bPlay.setText("▶ Continuar"); }
+                else { vv.start(); bPlay.setText("⏸ Pausar"); }
+            }
+        });
+        bClose.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { vv.stopPlayback(); } catch (Throwable ignored) {}
+                dlg.dismiss();
+            }
+        });
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                bar.setVisibility(bar.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            }
+        });
+        vv.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() {
+            @Override public void onCompletion(android.media.MediaPlayer mp) {
+                idxRef[0] = (idxRef[0] + 1) % list.size();
+                loadCurrent.run();
+            }
+        });
+        dlg.setContentView(root);
+        dlg.show();
+        loadCurrent.run();
     }
 
     private void scanLibraryAsync() {
-        tvCountBadge.setText("Escaneando músicas e USB...");
+        tvCountBadge.setText("Escaneando músicas e vídeos USB...");
         bg.execute(new Runnable() {
             @Override public void run() {
                 final List<MusicScanner.Track> scanned = MusicScanner.scanAllTracks(MainActivity.this);
                 final List<MusicScanner.FolderGroup> grouped = MusicScanner.groupByFolder(scanned);
+                final List<VideoItem> vids = scanAllVideosSync();
                 ui.post(new Runnable() {
                     @Override public void run() {
                         allTracks = scanned;
                         folders = grouped;
-                        tvCountBadge.setText(allTracks.size() + " músicas  •  " + folders.size() + " pasta(s)");
-                        if (folders.size() <= 1 && !allTracks.isEmpty()) {
+                        allVideos = vids;
+                        tvCountBadge.setText(allTracks.size() + " músicas • " + allVideos.size() + " vídeo(s) • " + folders.size() + " pasta(s)");
+                        if (folders.size() <= 1 && !allTracks.isEmpty() && activeBrowserTab == 0) {
+                            activeBrowserTab = 1;
                             showFoldersTab = false;
                             updateListTabs();
                         }
@@ -786,6 +989,75 @@ public class MainActivity extends Activity {
     private void renderBrowserList() {
         if (listContainer == null) return;
         listContainer.removeAllViews();
+
+        if (activeBrowserTab == 2) {
+            if (allVideos.isEmpty()) {
+                TextView emptyV = new TextView(this);
+                emptyV.setText("Nenhum vídeo encontrado no pendrive USB ou na memória interna.\n\nColoque arquivos MP4, MKV, AVI ou MOV no pendrive USB ou em /sdcard/Movies ou /sdcard/Download.");
+                emptyV.setTextColor(TEXT2);
+                emptyV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                emptyV.setGravity(Gravity.CENTER);
+                emptyV.setPadding(dp(16), dp(36), dp(16), dp(16));
+                listContainer.addView(emptyV);
+                return;
+            }
+            final List<VideoItem> filtered = new ArrayList<VideoItem>();
+            for (VideoItem vi : allVideos) {
+                if (!searchQuery.isEmpty()
+                        && !vi.name.toLowerCase(Locale.US).contains(searchQuery)
+                        && !vi.folder.toLowerCase(Locale.US).contains(searchQuery)) continue;
+                filtered.add(vi);
+            }
+            for (int i = 0; i < filtered.size(); i++) {
+                final int vIdx = i;
+                final VideoItem vi = filtered.get(i);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(14), dp(14), dp(14), dp(14));
+                row.setBackground(makeRounded(BG, STROKE, 14, 1));
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = dp(8);
+                row.setLayoutParams(rlp);
+
+                TextView ic = new TextView(this);
+                ic.setText("🎬");
+                ic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+                ic.setPadding(0, 0, dp(10), 0);
+                row.addView(ic);
+
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView t1 = new TextView(this);
+                t1.setText(vi.name);
+                t1.setTextColor(TEXT1);
+                t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                t1.setTypeface(null, Typeface.BOLD);
+                t1.setSingleLine(true);
+                t1.setEllipsize(TextUtils.TruncateAt.END);
+                info.addView(t1);
+                TextView t2 = new TextView(this);
+                t2.setText(String.format(Locale.US, "📁 %s  •  %.1f MB", vi.folder, vi.sizeBytes / 1048576.0));
+                t2.setTextColor(TEXT2);
+                t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                info.addView(t2);
+                row.addView(info);
+
+                TextView playLbl = new TextView(this);
+                playLbl.setText("▶ Assistir");
+                playLbl.setTextColor(ACCENT2);
+                playLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                playLbl.setTypeface(null, Typeface.BOLD);
+                row.addView(playLbl);
+
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { openFullscreenVideoPlayer(filtered, vIdx); }
+                });
+                listContainer.addView(row);
+            }
+            return;
+        }
 
         if (allTracks.isEmpty()) {
             TextView empty = new TextView(this);
