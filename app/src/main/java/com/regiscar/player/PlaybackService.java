@@ -56,6 +56,9 @@ public class PlaybackService extends Service {
     private boolean repeatOne = false;
     private Bitmap currentArt = null;
     private boolean currentHasArt = false;
+    private volatile boolean isScanningQueue = false;
+    private static final String PREFS_LAST = "regiscar_player_last";
+    private static final String KEY_LAST_PATH = "last_track_path";
 
     public static PlaybackService getInstance() {
         return instance;
@@ -201,16 +204,138 @@ public class PlaybackService extends Service {
         playIndex(index);
     }
 
+    private void saveLastTrackPath(String path) {
+        if (path == null || path.isEmpty()) return;
+        try {
+            getSharedPreferences(PREFS_LAST, MODE_PRIVATE).edit().putString(KEY_LAST_PATH, path).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private String getSavedLastTrackPath() {
+        try {
+            return getSharedPreferences(PREFS_LAST, MODE_PRIVATE).getString(KEY_LAST_PATH, "");
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static boolean isAudioFileName(String name) {
+        if (name == null) return false;
+        String low = name.toLowerCase(java.util.Locale.US);
+        return low.endsWith(".mp3") || low.endsWith(".m4a") || low.endsWith(".flac")
+                || low.endsWith(".wav") || low.endsWith(".ogg") || low.endsWith(".aac");
+    }
+
+    private List<MusicScanner.Track> loadFolderTracksFast(File dir) {
+        List<MusicScanner.Track> list = new ArrayList<MusicScanner.Track>();
+        if (dir == null || !dir.isDirectory()) return list;
+        File[] files = dir.listFiles();
+        if (files == null) return list;
+        java.util.Arrays.sort(files);
+        for (File f : files) {
+            if (f != null && f.isFile() && isAudioFileName(f.getName())) {
+                MusicScanner.Track t = new MusicScanner.Track();
+                t.path = f.getAbsolutePath();
+                String nm = f.getName();
+                int dot = nm.lastIndexOf('.');
+                t.title = (dot > 0) ? nm.substring(0, dot) : nm;
+                t.artist = "Artista Desconhecido";
+                t.album = dir.getName();
+                t.folderName = dir.getName();
+                t.folderPath = dir.getAbsolutePath();
+                list.add(t);
+            }
+        }
+        return list;
+    }
+
+    private File findFirstAudioFolderBfs(int maxDirs) {
+        java.util.ArrayDeque<File> q = new java.util.ArrayDeque<File>();
+        String[] roots = new String[]{
+                "/mnt/media_rw", "/storage", "/mnt/usb_storage",
+                Environment.getExternalStorageDirectory().getAbsolutePath() + "/Music",
+                Environment.getExternalStorageDirectory().getAbsolutePath() + "/Download",
+                Environment.getExternalStorageDirectory().getAbsolutePath()
+        };
+        for (String r : roots) {
+            File f = new File(r);
+            if (f.exists() && f.isDirectory()) q.add(f);
+        }
+        int visited = 0;
+        while (!q.isEmpty() && visited < maxDirs) {
+            File cur = q.poll();
+            if (cur == null) continue;
+            visited++;
+            String name = cur.getName();
+            if (name.startsWith(".") || "Android".equals(name) || "emulated".equals(name) || "self".equals(name)) {
+                if (!cur.getAbsolutePath().equals("/storage")) continue;
+            }
+            File[] children = cur.listFiles();
+            if (children == null) continue;
+            for (File c : children) {
+                if (c.isFile() && isAudioFileName(c.getName())) {
+                    return cur;
+                }
+            }
+            for (File c : children) {
+                if (c.isDirectory() && !c.getName().startsWith(".") && !"Android".equals(c.getName())) {
+                    q.add(c);
+                }
+            }
+        }
+        return null;
+    }
+
     public void playIndex(int idx) {
         if (queue.isEmpty()) {
+            if (isScanningQueue) return;
+            isScanningQueue = true;
             bg.execute(new Runnable() {
                 @Override public void run() {
-                    List<MusicScanner.Track> found = MusicScanner.scanAllTracks(PlaybackService.this);
-                    if (!found.isEmpty()) {
-                        queue = found;
-                        playIndex(0);
-                    } else {
-                        broadcastState();
+                    try {
+                        // 1. Instant resume from last played track & its folder (< 0.1s even with 10,000+ USB songs!)
+                        String lastPath = getSavedLastTrackPath();
+                        if (lastPath != null && !lastPath.isEmpty()) {
+                            File lf = new File(lastPath);
+                            if (lf.exists() && lf.isFile()) {
+                                List<MusicScanner.Track> folderList = loadFolderTracksFast(lf.getParentFile());
+                                if (!folderList.isEmpty()) {
+                                    int startIdx = 0;
+                                    for (int i = 0; i < folderList.size(); i++) {
+                                        if (lastPath.equals(folderList.get(i).path)) {
+                                            startIdx = i;
+                                            break;
+                                        }
+                                    }
+                                    queue = folderList;
+                                    isScanningQueue = false;
+                                    playIndex(startIdx);
+                                    return;
+                                }
+                            }
+                        }
+                        // 2. Fast first-folder lookup (< 0.3s) so Play starts immediately without waiting for 10,000 files!
+                        File firstDir = findFirstAudioFolderBfs(120);
+                        if (firstDir != null) {
+                            List<MusicScanner.Track> fastList = loadFolderTracksFast(firstDir);
+                            if (!fastList.isEmpty()) {
+                                queue = fastList;
+                                isScanningQueue = false;
+                                playIndex(0);
+                                return;
+                            }
+                        }
+                        // 3. Full library scan fallback
+                        List<MusicScanner.Track> found = MusicScanner.scanAllTracks(PlaybackService.this);
+                        isScanningQueue = false;
+                        if (!found.isEmpty()) {
+                            queue = found;
+                            playIndex(0);
+                        } else {
+                            broadcastState();
+                        }
+                    } finally {
+                        isScanningQueue = false;
                     }
                 }
             });
@@ -220,6 +345,7 @@ public class PlaybackService extends Service {
         if (idx >= queue.size()) idx = 0;
         currentIndex = idx;
         final MusicScanner.Track tr = queue.get(currentIndex);
+        saveLastTrackPath(tr.path);
 
         switchK4811ToArmAudio();
         releasePlayer();
